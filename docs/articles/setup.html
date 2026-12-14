@@ -14,6 +14,7 @@
     <nav>
       <a href="setup.html" aria-current="page">Get started</a>
       <a href="three-layers.html">How it fits</a>
+      <a href="propose.html">Propose</a>
       <a href="ship-and-check.html">Ship &amp; check</a>
       <a href="after-merge.html">After merge</a>
       <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
@@ -101,9 +102,14 @@ git commit -m "Set up openspec-tg"</code></pre>
 
   <h2>Your first change</h2>
   <ol>
-    <li><strong>Propose it</strong> in your coding agent: <code>/opsx:propose add-dark-mode</code>.
-      Read the proposal, the delta specs and the tasks, and agree them. A new capability
-      needs a <code>## Purpose</code> of 50 characters or more in its delta spec.</li>
+    <li><strong>Propose it</strong> with the <code>propose</code> workflow, answering each round
+      until you approve the draft:
+<pre><code>archon workflow run Volland/openspec-tg:propose --input change=add-dark-mode \
+  "Let users switch the UI to a dark theme"
+archon workflow attention        # read the round, then answer it</code></pre>
+      Or write it in your coding agent with <code>/opsx:propose add-dark-mode</code>. Either
+      way, a new capability needs a <code>## Purpose</code> of 50 characters or more in its
+      delta spec.</li>
     <li><strong>Check it</strong> at any time, for free:
 <pre><code>archon workflow run Volland/openspec-tg:check --input change=add-dark-mode "check"</code></pre></li>
     <li><strong>Ship it</strong>, then answer the approval when the run pauses:

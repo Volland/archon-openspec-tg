@@ -1,0 +1,9 @@
+# Run by tests/run.sh against the demo repo, whose change add-greeting-shout is open and
+# valid. The agent is stubbed; validate, the loop's approval check and commit run for real.
+fixture:
+  expect: completed
+  inputs: { change: add-greeting-shout }
+  reached: [preflight, shape, commit]
+exec-code: true
+draft: { summary: "stub: shout option", questions: "none" }
+review: { decision: approve, text: "" }

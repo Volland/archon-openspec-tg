@@ -29,8 +29,11 @@ when they agree.
 ## Before running
 
 1. The change exists: `openspec/changes/<id>/` with `proposal.md`, `tasks.md` and
-   delta specs. If not, write it first with `/opsx:propose <id>` and agree it with
-   the user. Do not start `ship` on a proposal the user has not agreed.
+   delta specs. If not, shape it first: run the `propose` workflow
+   (`archon workflow run Volland/openspec-tg:propose --input change=<id> "<the idea>"`)
+   and relay each round to the user, or write it with `/opsx:propose <id>`. Do not
+   start `ship` on a proposal the user has not agreed. When relaying a propose round,
+   answer only with the user's words: a bare approval commits the draft as shown.
 2. `openspec validate <id> --strict` passes.
 3. The project has `tg init --spec openspec` (a `lat.md/` or `tg.md/` folder and
    `.mcp.json` with a `tg` server).

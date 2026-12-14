@@ -53,6 +53,8 @@ remember_gate_fails() {
 
 failures=0
 ok_if() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
+field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s)[process.argv[1]])))' "$1"; }
+json_get() { J="$1" node -e 'const v=JSON.parse(process.env.J)[process.argv[1]]; if (v != null) console.log(v)' "$2"; }
 expect() {  # expect <want> <got> <label>
   if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "FAIL $3 (want $1, got $2)"; failures=$((failures+1)); fi
 }
@@ -103,6 +105,7 @@ $ARCHON validate workflows --workflow-source "$ROOT" --cwd "$WORK/open"
 say "fixtures: open change"
 $ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/check" --cwd "$WORK/open"
 $ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/ship" --cwd "$WORK/open"
+$ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/propose" --cwd "$WORK/open"
 
 say "fixtures: merged change"
 $ARCHON workflow test "$WORK/merged/.archon/workflows/openspec-tg/verify" --cwd "$WORK/merged"
@@ -143,6 +146,40 @@ expect false "$(gate_pass INPUTS_TEST_CMD='exit 1')" "gate still fails a test co
 t0=$(date +%s)
 expect false "$(gate_pass INPUTS_TEST_CMD='sleep 120' INPUTS_CHECK_TIMEOUT_MINUTES=0.05)" "gate fails a test command past its time limit"
 expect true "$([ $(( $(date +%s) - t0 )) -lt 30 ] && echo true || echo false)" "a timed-out command is stopped and not run again"
+
+say "propose"
+pvalid() { INPUTS_CHANGE="${1:-add-greeting-shout}" bash "$ROOT/.shared/sh/propose-validate.sh" "$WORK/art"; }
+approved() { INPUTS_CHANGE=add-greeting-shout ok_if bash "$ROOT/.shared/sh/propose-approved.sh" "$@"; }
+cd "$WORK/open"
+shown=$(pvalid)
+expect true "$(field pass <<<"$shown")" "propose validate passes the complete change"
+hash=$(json_get "$shown" hash)
+expect true "$([ ${#hash} -ge 40 ] && echo true || echo false)" "propose validate records the draft's hash"
+expect false "$(pvalid add-dark-mode | field pass)" "propose validate fails when there is no draft"
+
+variant open nowhy "sed -i.bak '/^## Why/d' openspec/changes/add-greeting-shout/proposal.md"
+expect false "$(pvalid | field pass)" "propose validate fails a proposal without Why"
+variant open nopurpose "sed -i.bak '/^## Purpose/,/^## ADDED/{/^## ADDED/!d;}' openspec/changes/add-greeting-shout/specs/greeting/spec.md"
+expect false "$(pvalid | field pass)" "propose validate fails a new capability without a Purpose"
+variant open badoperator "printf -- '- [ ] 1.3 Check the live site [operator]\\n' >> openspec/changes/add-greeting-shout/tasks.md"
+expect false "$(pvalid | field pass)" "propose validate fails an [operator] marker that does not start the task"
+variant open goodoperator "printf -- '- [ ] 1.3 [operator] Check the live site\\n' >> openspec/changes/add-greeting-shout/tasks.md"
+expect true "$(pvalid | field pass)" "propose validate passes an [operator] task"
+
+cd "$WORK/open"
+expect true "$(approved approve '' true "$hash")" "a bare approval of the valid draft as shown ends the loop"
+expect false "$(approved approve 'rename it' true "$hash")" "an approval with a comment is a revision"
+expect false "$(approved reject '' true "$hash")" "a rejection is a revision"
+expect false "$(approved approve '' false "$hash")" "an approval of an invalid draft is a revision"
+variant open edited "echo '- [ ] 1.3 Tidy up' >> openspec/changes/add-greeting-shout/tasks.md"
+expect false "$(approved approve '' true "$hash")" "an approval of a draft that changed since it was shown is a revision"
+expect false "$(ok_if env INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/propose-commit.sh" "$shown")" \
+  "propose commit refuses a draft that changed after approval"
+shown2=$(pvalid)
+expect true "$(ok_if env INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/propose-commit.sh" "$shown2")" \
+  "propose commit commits the approved draft"
+expect "openspec: propose add-greeting-shout" "$(git log -1 --format=%s)" "the commit names the change"
+expect true "$(ok_if git diff --quiet HEAD)" "nothing of the draft is left uncommitted"
 
 say "verify"
 cd "$WORK/merged"
@@ -233,7 +270,6 @@ on_origin() {
   rm -rf "$WORK/clone" && git clone -q "$WORK/$1.git" "$WORK/clone" &&
   (cd "$WORK/clone" && git config user.email t@example.com && git config user.name t && eval "$2")
 }
-field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s)[process.argv[1]])))' "$1"; }
 final() { INPUTS_CHANGE=add-greeting-shout INPUTS_TEST_CMD="npm test" bash "$ROOT/.shared/sh/ship-final.sh" "$WORK/art" run-1 main "$@"; }
 
 ship_branch shipclean
