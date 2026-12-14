@@ -47,7 +47,10 @@ archon workflow attention        # answer the approval when it pauses</code></pr
     </div><div class="arrow">→</div>
     <div class="step person"><b>approve</b><small>you</small></div><div class="arrow">→</div>
     <div class="step"><b>archive</b><small>bash</small></div><div class="arrow">→</div>
-    <div class="step ai"><b>pr</b><small>agent</small></div>
+    <div class="step"><b>sync</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>resolve</b><small>agent, on conflict</small></div><div class="arrow">→</div>
+    <div class="step"><b>final</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step"><b>publish</b><small>bash</small></div>
   </div>
   <p class="legend">Legend: <span class="l-ai"></span>agents <span class="l-code"></span>scripts <span class="l-person"></span>people</p>
 
@@ -113,14 +116,46 @@ on_exhausted: complete</code></pre>
     opening the PR is public.
   </p>
 
-  <h3>archive and pr</h3>
+  <h3>archive</h3>
   <p>
     <code>openspec archive --yes</code> merges the delta specs into
     <code>openspec/specs/</code>. <code>tg check</code> runs again, because the links now
-    resolve against the archived specs, and the result is committed. An agent then
-    pushes and opens the pull request, with the proposal's "Why" and the
-    <code>tg review</code> markdown as its body.
+    resolve against the archived specs, and the result is committed.
   </p>
+
+  <h3>sync, resolve, final</h3>
+  <p>
+    Other work lands on the base while a run goes on. <code>sync</code> merges
+    <code>origin/&lt;base&gt;</code> into the branch, never a rebase, so the pull request
+    opens against the base it will merge into. A conflicted merge goes to one
+    <code>resolve</code> agent with a fresh context: it keeps both sides' intent, every
+    <code>@tg</code> link and every requirement, and commits the merge, or aborts it and
+    the run stops. Then <code>final</code> runs the checks once on that final tree,
+    the same ones <code>verify</code> runs after a merge, and requires the branch to
+    contain the base.
+  </p>
+
+  <h3>publish: a script, read back</h3>
+  <p>
+    No agent touches anything public. A script builds the title from the proposal's
+    heading and the body from its "Why", the tasks left to a person, any flaky checks
+    and the <code>tg review</code> markdown. It pushes, opens the pull request (or
+    updates the one already open for the branch) and reads it back: a PR that is not
+    open against the base fails the run.
+  </p>
+
+  <h3>Time limits, flaky tests, tasks for a person</h3>
+  <ul>
+    <li>Every check command has a limit (<code>check_timeout_minutes</code>, default 20).
+      Past it, the command is stopped with everything it started and not run again. A
+      whole gate has 55 minutes, so it always returns a verdict.</li>
+    <li>A test command that fails runs once more. A pass then counts, marked
+      <code>FLAKY</code> and listed in the pull request.</li>
+    <li>A task only a person can check is written
+      <code>- [ ] 1.3 [operator] Check the live site</code>. The gate lists it instead of
+      failing, the PR carries it under "Left to the operator", and <code>verify</code>
+      warns while it stays open.</li>
+  </ul>
 
   <h2>check: the same gate, for free</h2>
   <p>
@@ -148,14 +183,19 @@ on_exhausted: complete</code></pre>
     <li>an <code>implements::</code> link to a requirement that does not exist</li>
     <li>a task unticked</li>
     <li>a failing test, and the same failing test skipped with <code>test_cmd: none</code></li>
+    <li>a test that fails once (passes, marked flaky), one that always fails, and one that hangs past its limit</li>
+    <li>a base that moved on (merged cleanly) and one that conflicts (the final check refuses it)</li>
+    <li>a pull request that reads back against the wrong base</li>
   </ul>
+  <p>It also lints the pack: every node that runs a check script declares a timeout, and no prompt pushes or opens a pull request.</p>
   <p>A fixture where the reviewer never says ready proves the other path: four rounds, then a rejection, then a cancelled run.</p>
 
   <h2>Settings</h2>
   <p>Per project, in <code>.archon/packs/Volland.openspec-tg.yaml</code>:</p>
 <pre><code>settings:
-  test_cmd: "pnpm test"   # default: npm test; "none" skips the tests
-  base: develop           # default: main</code></pre>
+  test_cmd: "pnpm test"         # default: npm test; "none" skips the tests
+  base: develop                 # default: main
+  check_timeout_minutes: "45"   # default: 20</code></pre>
 
   <div class="next">
     <a href="three-layers.html">← Intent, links, process</a>

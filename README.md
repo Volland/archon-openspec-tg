@@ -14,7 +14,7 @@ Graph docs, so the next agent that touches the code finds it.
 | Entrypoint | What it does | Agents |
 |---|---|---|
 | `Volland/openspec-tg:check` | Gate + graph report for one change. Completes with pass true or false | none |
-| `Volland/openspec-tg:ship` | Implement → gate → review (≤4 rounds) → your approval → `openspec archive` → PR | Claude or Codex |
+| `Volland/openspec-tg:ship` | Implement → gate → review (≤4 rounds) → your approval → `openspec archive` → merge the base → final check → PR (opened by a script, read back) | Claude or Codex |
 | `Volland/openspec-tg:verify` | After a merge: spec health on the merged commit + spec report; opens an issue when it fails. Completes with pass true or false | none |
 | `Volland/openspec-tg:remember` | Spec memory: records a change's intent in `lat.md/` (capability docs, Change, decisions, constraints), gated by tg (≤3 rounds) → docs PR | Claude or Codex |
 | `Volland/openspec-tg:after-merge` | `verify`, then `remember` for each change the merge landed when verify passed | Claude or Codex |
@@ -75,7 +75,34 @@ settings:
   verify_scope: all       # default: change (what the merge landed); all: every capability
   docs_required: true     # default: false (verify only warns of undocumented requirements)
   open_issue: false       # default: true (verify opens an issue when it fails)
+  check_timeout_minutes: "45"   # default: 20; the limit on one check command
 ```
+
+### Tasks only a person can check
+
+Some tasks no agent can finish: "check the greeting on the live site". Mark them in
+`tasks.md` with `[operator]` after the number:
+
+```markdown
+- [ ] 1.3 [operator] Check the greeting on the live site
+```
+
+The gate lists them (`OPERATOR …`) instead of failing on them, and the pull request
+carries them under "Left to the operator". Check each one and tick it in the archived
+`tasks.md` before or after the merge. `verify` warns while any is still open; every
+other open task still fails it.
+
+### Time limits and flaky tests
+
+Every check command runs under a limit (`check_timeout_minutes`, default 20). A command
+past it is stopped with everything it started, recorded as timed out and not run again.
+A whole gate has 55 minutes, under the one-hour timeout its node declares, so it always
+returns a verdict. The record in the run's artifacts (`gate.log`, `verify.log`) names
+the command that is running while a gate is still going.
+
+A test command that fails runs once more. If it then passes it counts, marked `FLAKY`
+in the gate's details and listed in `flaky.md` and the pull request, so a reviewer can
+tell a known flake from one the change introduced.
 
 ## Use
 
@@ -164,6 +191,11 @@ Links resolve against the open change's delta spec before archive and against
 ```bash
 archon plugin copy Volland/archon-openspec-tg   # becomes .archon/workflows/openspec-tg/, yours to edit
 ```
+
+## Roadmap
+
+[ROADMAP.md](ROADMAP.md): what v0.3 hardened, and what comes next (`propose`,
+`diagnose`, two review axes, `retro`).
 
 ## Develop
 

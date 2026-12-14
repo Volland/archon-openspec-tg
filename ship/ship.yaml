@@ -5,7 +5,8 @@ description: |
   Each round: implement -> deterministic gate (tasks ticked, openspec validate,
   tg check, tg trace --gaps --strict, tg drift, tests) -> review against the
   scenarios and the tg graph report. Up to 4 rounds. You approve, then the
-  change is archived into openspec/specs/ and the PR is opened.
+  change is archived into openspec/specs/, the branch is merged with its base,
+  the final tree is checked once more, and a script opens the PR and reads it back.
   Use when: "ship openspec change add-dark-mode", "implement change <id>".
   NOT for: writing the proposal (run /opsx:propose first and agree it),
   reviewing an existing PR, or work without a change folder.
@@ -102,6 +103,8 @@ nodes:
         # Deterministic: never fails the node, prints {pass, details} as JSON.
         - id: gate
           depends_on: [implement]
+          # Above the gate's 55-minute budget; each command also has its own limit.
+          timeout: 3600000
           bash: bash "$PACK_DIR/.shared/sh/gate.sh" "$ARTIFACTS_DIR"
           output_format:
             type: object
@@ -173,13 +176,69 @@ nodes:
     when: "$approve.output.decision == 'approve'"
     bash: bash "$PACK_DIR/.shared/sh/archive.sh"
 
-  - id: pr
+  # Bring the branch up to date with its base, so the PR opens against the base it will
+  # merge into. Merge, never rebase. A conflicted merge is left for one fresh resolver.
+  - id: sync
     depends_on: [archive]
+    timeout: 600000
+    bash: bash "$PACK_DIR/.shared/sh/sync-base.sh"
+    output_format:
+      type: object
+      properties:
+        synced: { type: boolean }
+        conflicted: { type: boolean }
+        behind: { type: integer }
+        base: { type: string }
+        files: { type: array, items: { type: string } }
+        note: { type: string }
+      required: [synced, conflicted, behind, base, files, note]
+
+  - id: resolve
+    depends_on: [sync]
+    when: "$sync.output.conflicted == true"
+    context: fresh
+    output_format:
+      type: object
+      properties:
+        resolved: { type: boolean }
+        summary: { type: string }
+      required: [resolved, summary]
     prompt: |
-      Push the current branch and open a pull request against $INPUTS.base with gh.
-      Title: the first heading of the archived proposal.md for "$INPUTS.change"
-      (openspec/changes/archive/*-$INPUTS.change/proposal.md).
-      Body:
-      - two or three sentences from the proposal's "Why"
-      - the output of `tg review --since $INPUTS.base --format markdown`
-      Print the pull request URL as the last line.
+      A merge of origin/$sync.output.base into this branch is in progress and has
+      conflicts. The branch carries OpenSpec change "$INPUTS.change", already archived.
+      Conflicted files: $sync.output.files
+
+      Resolve every conflict so both sides keep their intent:
+      - code: keep both behaviours, and every `@tg:` link line from both sides.
+      - openspec/specs/: keep every requirement and scenario from both sides.
+      - generated or lock files: regenerate them with the project's own tool.
+      Run `tg check` and the tests that cover the files you touched. Then `git add`
+      the files and `git commit --no-edit` to finish the merge. If a conflict needs a
+      decision only a person can make, run `git merge --abort` and say why.
+      Run every command to completion before you give your answer.
+      resolved = true only if the merge is committed.
+
+  - id: unresolved
+    depends_on: [resolve]
+    when: "$resolve.output.resolved == false"
+    cancel: >-
+      The merge with the base had conflicts the resolver could not settle. Merge the
+      base into this branch by hand, then resume the run.
+
+  # The run's one check of the final tree: archived specs, links, trace, drift and the
+  # tests, after the archive, the merge with the base and any conflict resolution.
+  - id: final
+    depends_on: [sync, resolve]
+    trigger_rule: none_failed_min_one_success
+    timeout: 3600000
+    bash: |
+      b=$sync.output.base
+      s=$sync.output.synced
+      bash "$PACK_DIR/.shared/sh/ship-final.sh" "$ARTIFACTS_DIR" "$WORKFLOW_ID" "$b" "$s"
+
+  # A script, not an agent, pushes and opens the PR, then reads it back.
+  - id: publish
+    depends_on: [final]
+    bash: |
+      b=$sync.output.base
+      bash "$PACK_DIR/.shared/sh/publish-pr.sh" "$ARTIFACTS_DIR" "$b"

@@ -62,7 +62,12 @@ archon workflow attention              # prints the open approval and its exact 
 archon workflow answer --ref <run-id>:<occurrence> --choose approve   # or: --choose reject --text "why"
 ```
 
-On approve the change is archived into `openspec/specs/` and a pull request opens.
+On approve the change is archived into `openspec/specs/`, the branch is merged with its
+base, the final tree is checked once more, and a script opens the pull request.
+
+A task only a person can check is written `- [ ] 1.3 [operator] <task>` in `tasks.md`.
+The gate lists it instead of failing, and the PR shows it under "Left to the operator".
+Tick it once the user has checked it.
 
 ## After the pull request merges
 
@@ -109,4 +114,5 @@ settings:
   verify_scope: all       # default: change
   docs_required: true     # default: false
   open_issue: false       # default: true
+  check_timeout_minutes: "45"   # default: 20
 ```

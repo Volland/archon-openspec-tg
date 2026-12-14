@@ -5,7 +5,7 @@ groups:
     kind: check
     stages: [check]
   - name: Ship
-    blurb: Implement, gate, review, approve, archive, PR
+    blurb: Implement, gate, review, approve, archive, sync, final check, PR
     kind: build
     stages: [ship]
   - name: After merge
@@ -33,9 +33,9 @@ the change's intent into `lat.md/` (the spec memory later agents read), both sta
 ## ship
 
 ```
-preflight ─▶ brief ─▶ ┌ rounds (≤4) ──────────────────────────────┐ ─▶ approve ─▶ archive ─▶ pr
- (bash)     (agent,    │ implement ─▶ gate ─▶ report ─▶ review     │    (you)     (bash)    (agent)
-            read-only) │ (agent)     (bash)  (bash)    (agent, ro)│
+preflight ─▶ brief ─▶ ┌ rounds (≤4) ──────────────────────────────┐ ─▶ approve ─▶ archive ─▶ sync ─▶ [resolve] ─▶ final ─▶ publish
+ (bash)     (agent,    │ implement ─▶ gate ─▶ report ─▶ review     │    (you)     (bash)    (bash)   (agent, only   (bash)    (bash)
+            read-only) │ (agent)     (bash)  (bash)    (agent, ro)│                                 on conflict)
                        └ until gate.pass and review.verdict=ready ─┘
 ```
 
@@ -45,16 +45,28 @@ preflight ─▶ brief ─▶ ┌ rounds (≤4) ──────────�
    `tg trace --gaps` on the code it will touch.
 3. **rounds**, up to four, each starting fresh:
    - **implement** works through `tasks.md`, ticks tasks, adds the `@tg` links.
-   - **gate** (a script) checks: tasks ticked, `openspec validate --strict`,
-     `tg check`, `tg trace <capabilities> --gaps --strict`, `tg drift --since <base>`,
-     tests. It prints `{pass, details}` and never fails the run.
+   - **gate** (a script) checks: tasks ticked (`[operator]` tasks are listed, not
+     failed), `openspec validate --strict`, `tg check`,
+     `tg trace <capabilities> --gaps --strict`, `tg drift --since <base>`, tests. It
+     prints `{pass, details}` and never fails the run. Each command has a time limit;
+     a failing test command runs once more and a pass then is marked `FLAKY`.
    - **report** collects `tg impact`, `tg drift` and `tg review` for the reviewer.
    - **review** (read-only) maps every scenario to its test and every requirement
      to its code, checks the links really hold, and returns `ready` or `changes`.
 4. **approve** pauses for a person.
 5. **archive** runs `openspec archive --yes` (delta specs merge into
    `openspec/specs/`), `tg check` again, and commits.
-6. **pr** pushes and opens the pull request with `tg review` in its body.
+6. **sync** merges `origin/<base>` into the branch (never a rebase), so the PR opens
+   against the base it will land on. No origin: nothing to sync. A base origin does
+   not have falls back to origin's default branch.
+7. **resolve** (only on a conflict, fresh context) settles the conflicts keeping both
+   sides' intent and commits the merge, or aborts it, which cancels the run.
+8. **final** (a script) is the one check of the final tree: `verify.sh` on this change
+   (specs, archived tasks, links, trace, drift, tests), and the branch must contain
+   `origin/<base>`. It fails the run with the `archon workflow resume` command to use.
+9. **publish** (a script) builds the title and body from the archived proposal (its
+   "Why", the `[operator]` tasks, flaky checks, `tg review`), pushes, opens the PR or
+   updates the open one, and reads it back.
 
 ## check
 

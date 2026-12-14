@@ -59,6 +59,7 @@ nodes:
         # Deterministic: never fails the node, prints {pass, details} as JSON.
         - id: gate
           depends_on: [record]
+          timeout: 3600000
           bash: |
             loc=$locate.output
             bash "$PACK_DIR/.shared/sh/remember-gate.sh" "$ARTIFACTS_DIR" "$loc"

@@ -26,6 +26,7 @@ nodes:
 
   - id: gate
     depends_on: [preflight]
+    timeout: 3600000
     bash: bash "$PACK_DIR/.shared/sh/gate.sh" "$ARTIFACTS_DIR"
     output_format:
       type: object

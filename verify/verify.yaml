@@ -43,6 +43,7 @@ nodes:
   # Deterministic: never fails the node, prints {pass, details, undocumented}.
   - id: gate
     depends_on: [detect]
+    timeout: 3600000
     bash: |
       merged=$detect.output
       bash "$PACK_DIR/.shared/sh/verify.sh" "$ARTIFACTS_DIR" "$merged"

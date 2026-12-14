@@ -28,3 +28,9 @@ inputs:
     type: bool
     default: true
     description: When verify fails, open an issue with the details (needs gh and a remote)
+  check_timeout_minutes:
+    default: "20"
+    description: >-
+      The limit on one check command (the tests, a tg command), in minutes above 0 and at
+      most 55. A command past it is stopped with everything it started and not run again.
+      A whole gate has 55 minutes.
