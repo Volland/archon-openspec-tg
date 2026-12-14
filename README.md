@@ -48,15 +48,19 @@ It commits nothing.
    (pnpm, yarn, bun, npm, cargo, go, pytest or make) and base branch.
 5. Checks the result with `tg check` and `archon workflow list`.
 
-Options: `--agent claude,codex`, `--version v0.2.1`, `--no-install` (fail rather than
-npm-install a missing CLI), `--skip-plugin`, `--dir <repo>`. From a clone:
-`bash setup.sh --help`.
+It always installs the latest release, so this command never goes stale. To pin one,
+pass a tag from [Releases](https://github.com/Volland/archon-openspec-tg/releases):
+`… | bash -s -- --version <tag>`. To update later, run it again.
+
+Options: `--agent claude,codex`, `--version <tag>` (default: the latest release),
+`--no-install` (fail rather than npm-install a missing CLI), `--skip-plugin`,
+`--dir <repo>`. From a clone: `bash setup.sh --help`.
 
 By hand, the same steps:
 
 ```bash
 npm install -g @fission-ai/openspec@latest @typedgraph/cli
-archon plugin add Volland/archon-openspec-tg@v0.2.1
+archon plugin add Volland/archon-openspec-tg@<tag>   # a tag from Releases, e.g. the latest
 archon skill add --pack Volland/archon-openspec-tg   # teaches your coding agent the pack
 openspec init --tools claude
 tg init --agent claude --spec openspec       # links, MCP (.mcp.json), skills, OpenSpec rules
