@@ -3,7 +3,7 @@
   "kind": "workflow-pack",
   "name": "openspec-tg",
   "owner": "Volland",
-  "description": "Ship OpenSpec changes to reviewed PRs with Typed Graph (tg) proving every requirement is implemented and every scenario verified; after merge, verify the specs and record the change's intent in lat.md.",
+  "description": "Ship OpenSpec changes to reviewed PRs, with Typed Graph proving every requirement is implemented, verified and remembered after merge.",
   "compatibility": {
     "archon": ">=0.19.0"
   },
