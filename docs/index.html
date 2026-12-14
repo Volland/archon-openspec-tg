@@ -12,6 +12,7 @@
   <div class="wrap">
     <a class="brand" href="index.html">openspec<span>-tg</span></a>
     <nav>
+      <a href="articles/setup.html">Get started</a>
       <a href="articles/three-layers.html">How it fits</a>
       <a href="articles/ship-and-check.html">Ship &amp; check</a>
       <a href="articles/after-merge.html">After merge</a>
@@ -31,8 +32,9 @@
       the pack records why the change was made, so the next agent finds it.
     </p>
     <div class="cta">
-      <a class="btn primary" href="articles/three-layers.html">Read how it works</a>
-      <a class="btn" href="https://github.com/Volland/archon-openspec-tg">Install from GitHub</a>
+      <a class="btn primary" href="articles/setup.html">Get started</a>
+      <a class="btn" href="articles/three-layers.html">Read how it works</a>
+      <a class="btn" href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
     </div>
   </div>
 
@@ -74,6 +76,11 @@ test('shout a name', () =&gt; { assert.equal(greet('Ada', true), 'HELLO, ADA'); 
     <div class="wrap">
       <h2>Articles</h2>
       <div class="grid">
+        <a class="card" href="articles/setup.html">
+          <span class="tag">00 · Get started</span>
+          <h3>Set up a project</h3>
+          <p>One command that installs the CLIs, initialises OpenSpec and Typed Graph, adds the pack and its skill, and writes your settings.</p>
+        </a>
         <a class="card" href="articles/three-layers.html">
           <span class="tag">01 · Concepts</span>
           <h3>Intent, links, process</h3>
@@ -119,13 +126,15 @@ test('shout a name', () =&gt; { assert.equal(greet('Ada', true), 'HELLO, ADA'); 
   <section>
     <div class="wrap">
       <h2>Install</h2>
-<pre><code>npm install -g @fission-ai/openspec@latest @typedgraph/cli
-archon plugin add Volland/archon-openspec-tg
-archon skill add --pack Volland/archon-openspec-tg   # optional: teaches your coding agent the pack
-
-# in each repository
-openspec init --tools claude
-tg init --agent claude --spec openspec</code></pre>
+      <p>In your repository, with <a href="https://archon.diy">Archon</a>, Node 22.12+ and git installed:</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/Volland/archon-openspec-tg/main/setup.sh \
+  | bash</code></pre>
+      <p style="max-width:68ch">
+        It installs the OpenSpec and Typed Graph CLIs if they are missing, runs
+        <code>openspec init</code> and <code>tg init</code>, installs the pack and its agent
+        skill, and writes your settings. It is safe to run again, and it commits nothing.
+        <a href="articles/setup.html">What it does, step by step →</a>
+      </p>
     </div>
   </section>
 </main>
@@ -137,6 +146,7 @@ tg init --agent claude --spec openspec</code></pre>
     <a href="https://typedgraph.org">typedgraph.org</a>
     <a href="https://archon.diy">archon.diy</a>
     <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="articles/setup.html">Get started</a>
     <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
   </div>
 </footer>

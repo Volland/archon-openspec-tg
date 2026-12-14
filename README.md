@@ -27,21 +27,42 @@ How the stages fit together: [how-it-works.md](how-it-works.md). Longer articles
 - Node 22.12+, `git`, and `gh` logged in (for the PR step)
 - OpenSpec and Typed Graph CLIs: `npm install -g @fission-ai/openspec@latest @typedgraph/cli`
 
-## Install
+## Set up a project
+
+In the repository, one command:
 
 ```bash
-archon plugin add Volland/archon-openspec-tg@v0.2.0
-archon skill add --pack Volland/archon-openspec-tg   # optional: teaches your coding agent to use it
+curl -fsSL https://raw.githubusercontent.com/Volland/archon-openspec-tg/main/setup.sh | bash
 ```
 
-In each repository:
+`setup.sh` is safe to run again: each step checks first and skips what is already done.
+It commits nothing.
+
+1. Checks git, Node 22.12+, archon and gh, and installs the `openspec` and `tg` CLIs with
+   npm when they are missing.
+2. Runs `openspec init` and `tg init --spec openspec` (links, MCP, skills, the
+   `lat.md/` docs folder), unless the project has them.
+3. Installs the pack at the latest release (`archon plugin add`, or `plugin update` from
+   an older version) and adds its skill to `.claude/skills/` and `.agents/skills/`.
+4. Writes `.archon/packs/Volland.openspec-tg.yaml` with the detected test command
+   (pnpm, yarn, bun, npm, cargo, go, pytest or make) and base branch.
+5. Checks the result with `tg check` and `archon workflow list`.
+
+Options: `--agent claude,codex`, `--version v0.2.0`, `--no-install` (fail rather than
+npm-install a missing CLI), `--skip-plugin`, `--dir <repo>`. From a clone:
+`bash setup.sh --help`.
+
+By hand, the same steps:
 
 ```bash
+npm install -g @fission-ai/openspec@latest @typedgraph/cli
+archon plugin add Volland/archon-openspec-tg@v0.2.0
+archon skill add --pack Volland/archon-openspec-tg   # teaches your coding agent the pack
 openspec init --tools claude
 tg init --agent claude --spec openspec       # links, MCP (.mcp.json), skills, OpenSpec rules
 ```
 
-Optional settings, in `.archon/packs/Volland.openspec-tg.yaml`:
+Settings, in `.archon/packs/Volland.openspec-tg.yaml` (setup writes the first two):
 
 ```yaml
 settings:
@@ -144,7 +165,7 @@ archon plugin copy Volland/archon-openspec-tg   # becomes .archon/workflows/open
 
 ```bash
 tests/run.sh          # builds demo repos (open, merged, documented), validates, runs every
-                      # fixture, tests the gates and the gh steps against broken variants
+                      # fixture, tests the gates, the gh steps and setup.sh
 ARCHON="bun <Archon>/packages/cli/src/cli.ts" tests/run.sh   # against Archon from source
 archon workflow run ship --workflow-source . --cwd ~/some/repo --input change=<id> "try"
 ```

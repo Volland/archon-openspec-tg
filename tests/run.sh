@@ -9,6 +9,7 @@
 #    documented (merged, then its lat.md docs written as the remember agent would).
 # 2. Runs each workflow's fixtures in the state they need (AI steps stubbed, scripts real).
 # 3. Runs the gate scripts directly on broken variants and expects them to fail.
+# 4. Runs setup.sh on a blank repository, twice.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -168,6 +169,27 @@ expect "https://example.test/1" "$(fakegh bash "$ROOT/.shared/sh/open-issue.sh" 
 git remote remove origin
 expect "issue: skipped (the repository has no remote)" "$(fakegh bash "$ROOT/.shared/sh/open-issue.sh" "$WORK/art" "FAIL x")" \
   "open-issue skips without a remote"
+cd "$WORK"
+
+say "setup"
+# setup.sh on a blank repository, then again. --skip-plugin keeps it offline: installing
+# the pack fetches the published release from GitHub.
+setup() { bash "$ROOT/setup.sh" --skip-plugin "$@" >"$WORK/setup.log" 2>&1; }
+mkdir -p "$WORK/blank" && cd "$WORK/blank" && git init -q -b main
+printf '{ "name": "blank", "scripts": { "test": "node --test" } }\n' > package.json
+settings=.archon/packs/Volland.openspec-tg.yaml
+expect true "$(ok_if setup)" "setup succeeds on a blank repository"
+expect true "$(ok_if test -f openspec/config.yaml -a -f lat.md/lat.md -a -f .mcp.json)" "setup runs openspec init and tg init"
+expect true "$(ok_if grep -q 'test_cmd: "npm test"' "$settings")" "setup writes settings with the detected test command"
+echo '# edited by hand' >> "$settings"; before=$(cksum < "$settings")
+expect true "$(ok_if setup)" "setup succeeds when run again"
+expect 3 "$(grep -c 'already done' "$WORK/setup.log")" "a second run skips openspec init, tg init and the settings"
+expect "$before" "$(cksum < "$settings")" "a second run keeps the project's settings"
+expect true "$(ok_if bash -c "cat '$ROOT/setup.sh' | bash -s -- --skip-plugin --dir '$WORK/blank'")" \
+  "setup works piped through bash"
+mkdir -p "$WORK/notgit" && cd "$WORK/notgit"
+expect false "$(ok_if setup)" "setup refuses a folder that is not a git repository"
+expect false "$(ok_if setup --agent cursor)" "setup refuses an unsupported agent"
 cd "$WORK"
 
 say "result"
