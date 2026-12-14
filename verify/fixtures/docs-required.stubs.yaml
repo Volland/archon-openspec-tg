@@ -1,0 +1,8 @@
+# The same merge with docs_required on: the requirement it landed has no lat.md
+# section yet, so the check fails, and the issue step runs (and skips: no remote).
+fixture:
+  expect: completed
+  authored: failed
+  inputs: { docs_required: "true", change: add-greeting-shout }
+  reached: [detect, gate, report, issue]
+exec-code: true

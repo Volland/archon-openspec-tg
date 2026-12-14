@@ -1,0 +1,10 @@
+# Run in the demo repo after its lat.md docs were written (tests/demo.sh document_demo):
+# the agent is stubbed, the gate runs for real and passes on the first round, the PR
+# step is stubbed.
+fixture:
+  expect: completed
+  inputs: { change: add-greeting-shout }
+  reached: [locate, memory, pr]
+exec-code: true
+record: "stub: recorded"
+pr: "https://github.com/example/demo/pull/2"

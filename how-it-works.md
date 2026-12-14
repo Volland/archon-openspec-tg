@@ -8,6 +8,10 @@ groups:
     blurb: Implement, gate, review, approve, archive, PR
     kind: build
     stages: [ship]
+  - name: After merge
+    blurb: Verify the merged specs, then record each change's intent in lat.md
+    kind: memory
+    stages: [after-merge, verify, remember]
 ---
 
 # How openspec-tg works
@@ -20,6 +24,11 @@ Three layers, each doing one job:
   code to requirements, `verifies::` edges from tests to scenarios, and drift when code
   changes without its intent.
 - **Archon** runs the process and keeps the record.
+
+Before merge, `ship` and `check` prove the code matches the change. After merge,
+`verify` proves the specs on the merged commit are still healthy and `remember` writes
+the change's intent into `lat.md/` (the spec memory later agents read), both started by
+`after-merge`.
 
 ## ship
 
@@ -51,6 +60,65 @@ preflight ─▶ brief ─▶ ┌ rounds (≤4) ──────────�
 
 The gate and the report on their own: no agents, no worktree, no changes to the
 checkout. Completes with `pass` true or false.
+
+## after-merge
+
+```
+verify ─▶ remember × each merged change (one at a time, only when verify passed)
+(child)    (child run, own worktree and docs PR)
+```
+
+Bind it to whatever reports a merge, for example the sdlc merge queue's `merged`
+outcome (README, "Run it after every merge").
+
+## verify
+
+No agents, no worktree, no changes to the checkout. Completes with `pass` true or false.
+
+1. **detect** finds the changes the merge landed: each new
+   `openspec/changes/archive/<date>-<id>/` between `since` (default `HEAD~1`) and
+   `HEAD`, or the `change` input, and the capabilities under their `specs/`.
+2. **gate** (a script) checks the whole project's spec health, then what the merge landed:
+   - `openspec validate --specs --strict`: every current spec is well formed (a new
+     capability needs a real `## Purpose` in its delta spec)
+   - `openspec validate --archived`: every archived change finished its tasks
+   - no merged change is still open under `openspec/changes/<id>/`
+   - `tg check`, `tg validate`, `tg ontology check`
+   - `tg trace <capabilities> --gaps --strict`: every requirement implemented and verified
+   - documented: every requirement has a `lat.md` section citing it. A warning by
+     default; a failure with `docs_required: true`
+   - `tg drift --since <before the merge>`, then the tests (`test_cmd: none` skips them)
+
+   `verify_scope: all` traces every capability in `openspec/specs/` instead.
+3. **report** writes `spec-report.md`: implemented / verified / documented counts per
+   capability, `tg review` of the merge, and the tg schema as SHACL (`spec-schema.ttl`).
+4. **issue**, when the gate failed and `open_issue` is on, opens an issue with the
+   details and the report. Without `gh`, a login or a remote it prints why and skips.
+
+## remember
+
+```
+locate ─▶ ┌ memory (≤3) ─────────────┐ ─▶ pr
+ (bash)   │ record ─▶ gate           │    (bash)
+          │ (agent)  (bash)          │
+          └ until gate.pass ─────────┘
+```
+
+1. **locate** finds the change, open or archived, its capabilities, proposal and
+   design, indexes past agent sessions (`tg sessions index`, best effort) and writes
+   `tg harvest`'s candidate decisions since the change began to `harvest.md`.
+2. **record** (agent) writes, with `tg record` and plain edits to `lat.md/`: a doc per
+   capability (`openspec: [<capability>]` frontmatter, a section per requirement citing
+   `[[openspec:<capability>#<Requirement>]]`) and its index entry; the Change; the
+   decisions from design.md and the harvest, each `changed_by::` the Change; constraints
+   on requirements; and `// @tg: implements:: [[decisions#<title>]]` above the code that
+   realises a decision. It never writes `decided_by` (only people decide).
+3. **gate** (a script): `tg check`, `tg validate`, `tg ontology check`, `tg sync` has
+   nothing to write, every requirement of the change's capabilities documented, no
+   `decided_by` added since locate, and `lat.md/` names the change id. Three failed
+   rounds fail the run.
+4. **pr** commits what is left, pushes the run's branch and opens a docs-only pull
+   request with `tg review` in its body.
 
 ## Why the gate uses tg
 

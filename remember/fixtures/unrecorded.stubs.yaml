@@ -1,0 +1,9 @@
+# Run in the demo repo right after the merge, docs not written: the stubbed agent
+# writes nothing, so the real gate fails three rounds and the run fails there, before
+# any PR.
+fixture:
+  expect: failed
+  fail-node: memory
+  inputs: { change: add-greeting-shout }
+exec-code: true
+record: "stub: wrote nothing"

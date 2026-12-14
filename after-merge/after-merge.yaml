@@ -1,0 +1,40 @@
+name: after-merge
+description: |
+  What to run when a pull request lands: verify the specs on the merged commit, then,
+  when they pass, run remember for each OpenSpec change the merge landed, so its
+  intent is recorded in lat.md by a docs PR of its own. Each is a child run with its
+  own artifacts and cost.
+  Use when: a merge queue reports a merge (bind it to sdlc's merge-queue `merged`
+  outcome), "after merging add-dark-mode, check and remember it".
+  NOT for: an open change (use check or ship).
+
+inputs:
+  change:
+    default: ""
+    description: Change ids the merge landed, comma-separated. Empty detects them.
+  since:
+    default: ""
+    description: The commit before the merge (default HEAD~1)
+
+# The result is verify's: {pass, details, undocumented, changes}.
+returns: verify
+
+nodes:
+  - id: verify
+    workflow: verify
+    with:
+      change: "$INPUTS.change"
+      since: "$INPUTS.since"
+
+  # One remember run per merged change, one at a time: each edits lat.md/lat.md, so
+  # parallel docs PRs would conflict. A change whose remember fails does not stop the
+  # others.
+  - id: remember
+    depends_on: [verify]
+    when: "$verify.output.pass == true"
+    workflow: remember
+    fan_out:
+      items: "$verify.output.changes"
+      as: change
+      max_parallel: 1
+      join: all_done

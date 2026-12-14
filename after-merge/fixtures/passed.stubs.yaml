@@ -1,0 +1,10 @@
+# verify passes and names the merged change, so remember runs once for it.
+fixture:
+  expect: completed
+  reached: [verify, remember]
+verify:
+  pass: true
+  details: "stub: PASS every check"
+  undocumented: ["openspec:greeting#Shouted greeting"]
+  changes: [add-greeting-shout]
+remember: ["https://github.com/example/demo/pull/2"]
