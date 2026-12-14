@@ -69,10 +69,11 @@
 
   <h3>Options</h3>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/Volland/archon-openspec-tg/main/setup.sh \
-  | bash -s -- --agent claude,codex --version v0.2.1
+  | bash -s -- --agent claude,codex --version &lt;tag&gt;
 
 --agent claude,codex   coding agents to set up (default: claude)
---version &lt;tag&gt;        pack version (default: the latest release)
+--version &lt;tag&gt;        pin a release from https://github.com/Volland/archon-openspec-tg/releases
+                       (default: the latest release)
 --no-install           fail on a missing CLI instead of npm-installing it
 --skip-plugin          leave the Archon pack and its skill alone
 --dir &lt;repo&gt;           set up another folder</code></pre>
@@ -120,9 +121,9 @@ archon workflow attention</code></pre></li>
 
   <h2>Updating</h2>
   <p>
-    Run setup again with the new version, <code>… | bash -s -- --version v0.3.0</code>.
-    It runs <code>archon plugin update</code> and refreshes the skill, and leaves
-    everything else as it is.
+    Run the same setup command again. It updates the pack to the latest release with
+    <code>archon plugin update</code>, refreshes the skill, and leaves everything else as
+    it is. Add <code>--version &lt;tag&gt;</code> to move to a particular release instead.
   </p>
 
   <div class="next">
