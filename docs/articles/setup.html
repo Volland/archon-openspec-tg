@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get started: set up a project · openspec-tg</title>
+<meta name="description" content="Set up a repository for the openspec-tg Archon pack with one command, then ship your first OpenSpec change.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html">openspec<span>-tg</span></a>
+    <nav>
+      <a href="setup.html" aria-current="page">Get started</a>
+      <a href="three-layers.html">How it fits</a>
+      <a href="ship-and-check.html">Ship &amp; check</a>
+      <a href="after-merge.html">After merge</a>
+      <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="prose">
+  <h1>Get started</h1>
+  <p class="meta">Set up a project with one command, then ship your first change</p>
+
+  <h2>Before you start</h2>
+  <ul>
+    <li><strong>Archon</strong> 0.19 or later with a provider: install it from
+      <a href="https://archon.diy">archon.diy</a>, then run <code>archon setup</code>.</li>
+    <li><strong>Node</strong> 22.12 or later, and <strong>git</strong>.</li>
+    <li><strong>gh</strong>, logged in (<code>gh auth login</code>). <code>ship</code> and
+      <code>remember</code> use it to open pull requests.</li>
+    <li>A git repository to work in.</li>
+  </ul>
+  <p>You don't need to install OpenSpec or Typed Graph yourself: setup installs them when they are missing.</p>
+
+  <h2>Run setup</h2>
+  <p>From the repository's folder:</p>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/Volland/archon-openspec-tg/main/setup.sh \
+  | bash</code></pre>
+  <p>
+    It takes about a minute and is safe to run again. Each step checks first and skips
+    what is already done. It never commits; you review what it wrote and commit yourself.
+  </p>
+
+  <h3>What it does, step by step</h3>
+  <div class="flow">
+    <div class="step"><b>1 tools</b><small>check, install CLIs</small></div><div class="arrow">→</div>
+    <div class="step"><b>2 repo</b><small>git root</small></div><div class="arrow">→</div>
+    <div class="step"><b>3 init</b><small>openspec + tg</small></div><div class="arrow">→</div>
+    <div class="step"><b>4 pack</b><small>plugin + skill</small></div><div class="arrow">→</div>
+    <div class="step"><b>5 settings</b><small>test_cmd, base</small></div><div class="arrow">→</div>
+    <div class="step"><b>6 check</b><small>tg check, archon</small></div>
+  </div>
+  <table>
+    <thead><tr><th>Step</th><th>What happens</th><th>Skipped when</th></tr></thead>
+    <tbody>
+      <tr><td>Tools</td><td>Checks git, Node 22.12+, archon and gh. Installs <code>@fission-ai/openspec</code> and <code>@typedgraph/cli</code> with npm if they are missing.</td><td>the CLI is already on PATH</td></tr>
+      <tr><td>Repository</td><td>Moves to the root of the git repository. Stops if the folder is not one.</td><td></td></tr>
+      <tr><td>OpenSpec</td><td><code>openspec init --tools claude</code>: the <code>openspec/</code> folder and the <code>/opsx</code> commands.</td><td><code>openspec/</code> exists</td></tr>
+      <tr><td>Typed Graph</td><td><code>tg init --agent claude --spec openspec</code>: <code>lat.md/</code>, the code ontology, the tg MCP server in <code>.mcp.json</code>, agent skills and OpenSpec rules.</td><td><code>lat.md/</code> or <code>tg.md/</code> exists</td></tr>
+      <tr><td>Pack</td><td><code>archon plugin add Volland/archon-openspec-tg@&lt;latest tag&gt;</code>, or <code>plugin update</code> from an older tag. Then <code>archon skill add --pack</code>, which adds the openspec-tg skill to <code>.claude/skills/</code> and <code>.agents/skills/</code>.</td><td>that version is installed</td></tr>
+      <tr><td>Settings</td><td>Writes <code>.archon/packs/Volland.openspec-tg.yaml</code> with your test command (detected from pnpm, yarn, bun, npm, cargo, go, pytest or make) and base branch.</td><td>the file exists</td></tr>
+      <tr><td>Check</td><td><code>tg check</code> passes, and <code>archon workflow list</code> shows the pack's workflows.</td><td></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Options</h3>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/Volland/archon-openspec-tg/main/setup.sh \
+  | bash -s -- --agent claude,codex --version v0.2.0
+
+--agent claude,codex   coding agents to set up (default: claude)
+--version &lt;tag&gt;        pack version (default: the latest release)
+--no-install           fail on a missing CLI instead of npm-installing it
+--skip-plugin          leave the Archon pack and its skill alone
+--dir &lt;repo&gt;           set up another folder</code></pre>
+  <p>
+    If you'd rather read a script before running it, clone the repository and run
+    <code>bash setup.sh --help</code>, then <code>bash setup.sh</code>. It is about 190
+    lines of bash.
+  </p>
+
+  <h2>Review and commit</h2>
+<pre><code>git status
+git add -A openspec lat.md .archon .claude .agents .mcp.json
+git commit -m "Set up openspec-tg"</code></pre>
+  <p>The settings file it writes looks like this. Edit it whenever you like; setup never overwrites it:</p>
+<pre><code>settings:
+  test_cmd: "pnpm test"   # the command the gates run; "none" skips the tests
+  base: main              # the branch pull requests target and drift is measured from
+  # verify_scope: change  # change: what a merge landed; all: every capability
+  # docs_required: false  # true: verify fails on requirements lat.md does not explain
+  # open_issue: true      # verify opens an issue when it fails</code></pre>
+  <div class="note"><p>
+    If setup says <em>no test command found</em>, set <code>test_cmd</code> yourself.
+    Otherwise the gates check the links and specs but never run your tests.
+  </p></div>
+
+  <h2>Your first change</h2>
+  <ol>
+    <li><strong>Propose it</strong> in your coding agent: <code>/opsx:propose add-dark-mode</code>.
+      Read the proposal, the delta specs and the tasks, and agree them. A new capability
+      needs a <code>## Purpose</code> of 50 characters or more in its delta spec.</li>
+    <li><strong>Check it</strong> at any time, for free:
+<pre><code>archon workflow run Volland/openspec-tg:check --input change=add-dark-mode "check"</code></pre></li>
+    <li><strong>Ship it</strong>, then answer the approval when the run pauses:
+<pre><code>archon workflow run Volland/openspec-tg:ship --input change=add-dark-mode "ship"
+archon workflow attention</code></pre></li>
+    <li><strong>After the merge</strong>, on the merged main:
+<pre><code>archon workflow run Volland/openspec-tg:after-merge "after merge"</code></pre></li>
+  </ol>
+  <p>
+    With the skill installed, you can ask your agent in plain words instead:
+    <em>"ship change add-dark-mode"</em>, <em>"is change add-dark-mode done?"</em>,
+    <em>"remember change add-dark-mode"</em>. The skill tells it which workflow to run
+    and when to stop and ask you.
+  </p>
+
+  <h2>Updating</h2>
+  <p>
+    Run setup again with the new version, <code>… | bash -s -- --version v0.3.0</code>.
+    It runs <code>archon plugin update</code> and refreshes the skill, and leaves
+    everything else as it is.
+  </p>
+
+  <div class="next">
+    <a href="../index.html">← Home</a>
+    <a href="three-layers.html">Next: how the layers fit →</a>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>openspec-tg · MIT</span>
+    <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    <a href="https://typedgraph.org">typedgraph.org</a>
+    <a href="https://archon.diy">archon.diy</a>
+    <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
+  </div>
+</footer>
+</body>
+</html>

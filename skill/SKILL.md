@@ -1,12 +1,30 @@
 ---
 name: openspec-tg
-description: Ship, check, verify or remember an OpenSpec change with the Volland/openspec-tg Archon pack. Use when the user asks to implement, ship or check an OpenSpec change ("ship change add-dark-mode", "is change X done?", "run openspec-tg") after its proposal is agreed, or after a merge to verify the specs and record the change's intent in lat.md ("did the merge leave the specs healthy?", "remember change X").
+description: Set up a project for, ship, check, verify or remember an OpenSpec change with the Volland/openspec-tg Archon pack. Use when the user asks to implement, ship or check an OpenSpec change ("ship change add-dark-mode", "is change X done?", "run openspec-tg") after its proposal is agreed, or after a merge to verify the specs and record the change's intent in lat.md ("did the merge leave the specs healthy?", "remember change X"), or to set a repository up for it ("set up openspec-tg here").
 ---
 
 # openspec-tg
 
 Archon runs an agreed OpenSpec change to a reviewed pull request. Typed Graph (`tg`)
 proves every requirement is implemented and every scenario verified.
+
+## Set up a project
+
+When the project has no `openspec/` folder, no `lat.md/` (or `tg.md/`) folder, or no
+`.archon/packs/Volland.openspec-tg.yaml`, set it up first. Ask the user before you run
+it: it can install npm packages globally and writes files into the repository.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Volland/archon-openspec-tg/main/setup.sh | bash
+# options: --agent claude,codex   --version <tag>   --no-install   --dir <repo>
+```
+
+It checks git, Node 22.12+, archon and gh, and installs the OpenSpec and tg CLIs when
+they are missing. Then it runs `openspec init` and `tg init --spec openspec`, installs
+the pack and this skill, and writes the settings with the detected test command. It
+skips every step that is already done and commits nothing. Show the user what it wrote
+(`git status`), and set `test_cmd` in the settings file if it reports none. Commit only
+when they agree.
 
 ## Before running
 
