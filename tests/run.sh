@@ -224,7 +224,7 @@ say "ship: sync, final check, publish"
 # ship_branch <name>: a copy of the open demo, pushed to its own origin, on a ship branch
 # with the change archived, as ship leaves it after approval.
 ship_branch() {
-  variant open "$1" "git init -q --bare '$WORK/$1.git' && git remote add origin '$WORK/$1.git' && git push -q origin main"
+  variant open "$1" "git init -q --bare -b main '$WORK/$1.git' && git remote add origin '$WORK/$1.git' && git push -q origin main"
   git checkout -qb ship-add-greeting-shout
   INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/archive.sh" >/dev/null
 }
