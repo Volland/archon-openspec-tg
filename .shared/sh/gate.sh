@@ -3,7 +3,9 @@
 #
 # Checks, in order (later checks run even when earlier ones fail, so one round
 # gets the whole list):
-#   tasks       every task in openspec/changes/<id>/tasks.md is ticked
+#   tasks       every task in openspec/changes/<id>/tasks.md is ticked, except tasks
+#               only a person can check, written "- [ ] 1.3 [operator] <task>": those are
+#               listed (OPERATOR) and left for the pull request
 #   openspec    openspec validate <id> --strict
 #   tg check    every @tg link resolves (openspec:<cap>#<Requirement> resolves
 #               against the open change's delta specs before archive)
@@ -23,13 +25,16 @@ gate_init "${1:-.}" gate
 if [ ! -d "$dir" ]; then
   fail "change folder $dir is missing (archived already, or wrong id)"
 else
-  open=$(grep -cE '^[[:space:]]*- \[ \]' "$dir/tasks.md" || true)
+  open=$(grep -E '^[[:space:]]*- \[ \]' "$dir/tasks.md" | grep -cvE "$OPERATOR_RE" || true)
   if [ "$open" = "0" ]; then
     note "PASS tasks"
   else
     fail "tasks: $open open in $dir/tasks.md"
-    note "$(grep -nE '^[[:space:]]*- \[ \]' "$dir/tasks.md")"
+    note "$(grep -nE '^[[:space:]]*- \[ \]' "$dir/tasks.md" | cut -d: -f2- | grep -vE "$OPERATOR_RE")"
   fi
+  while IFS= read -r t; do
+    [ -n "$t" ] && note "OPERATOR $t (left for a person; listed in the pull request)"
+  done < <(operator_tasks "$dir/tasks.md")
 
   run "openspec validate --strict" openspec validate "$change" --strict --no-interactive
 

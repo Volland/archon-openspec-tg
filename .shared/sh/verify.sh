@@ -9,6 +9,7 @@
 # Spec health, whole project:
 #   openspec validate --specs --strict      every current spec is well formed
 #   openspec validate --archived            every archived change finished its tasks
+#                                           ([operator] tasks still open only warn)
 #   tg check / tg validate / tg ontology check   links, schema, typed edges
 # For what the merge landed (or every capability with verify_scope: all):
 #   no merged change is still open (it was archived before the merge)
@@ -29,7 +30,7 @@ while IFS= read -r c; do [ -n "$c" ] && caps+=("$c"); done < <(scope_caps "$merg
 note "scope: $scope · changes: $(printf "%s" "${changes:-none}" | tr "\n" " ") · capabilities: ${caps[*]:-none} · since: $since"
 
 run "openspec validate --specs --strict" openspec validate --specs --strict --no-interactive
-run "openspec validate --archived" openspec validate --archived --no-interactive
+archived_check
 
 for id in $changes; do
   if [ -d "openspec/changes/$id" ]; then

@@ -1,13 +1,13 @@
 # Run by tests/run.sh against a demo repo where change add-greeting-shout is
 # implemented and linked. AI steps are stubbed; preflight, gate, report, the
-# loop's until_bash and archive run for real.
+# loop's until_bash, archive, sync, the final check and publish run for real. The demo
+# has no origin remote, so sync has nothing to merge and publish pushes nothing.
 fixture:
   expect: completed
   inputs: { change: add-greeting-shout }
-  reached: [preflight, rounds, approve, archive, pr]
+  reached: [preflight, rounds, approve, archive, sync, final, publish]
 exec-code: true
 brief: "stub brief"
 implement: "stub: implemented"
 review: { verdict: ready, report: "stub: every scenario verified" }
 approve: { decision: approve, text: "" }
-pr: "https://github.com/example/demo/pull/1"

@@ -9,7 +9,9 @@
 #    documented (merged, then its lat.md docs written as the remember agent would).
 # 2. Runs each workflow's fixtures in the state they need (AI steps stubbed, scripts real).
 # 3. Runs the gate scripts directly on broken variants and expects them to fail.
-# 4. Runs setup.sh on a blank repository, twice.
+# 4. Runs ship's sync, final check and publish against a local origin and a fake gh.
+# 5. Runs setup.sh on a blank repository, twice.
+# Before all that, lints the pack itself for mistakes that would come back silently.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -50,6 +52,7 @@ remember_gate_fails() {
 }
 
 failures=0
+ok_if() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
 expect() {  # expect <want> <got> <label>
   if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "FAIL $3 (want $1, got $2)"; failures=$((failures+1)); fi
 }
@@ -58,6 +61,31 @@ expect() {  # expect <want> <got> <label>
 variant() {
   rm -rf "$WORK/$2"; cp -r "$WORK/$1" "$WORK/$2"; cd "$WORK/$2"; eval "$3"; find . -name '*.bak' -delete
 }
+
+say "pack lint"
+# A node that runs a check script must declare a timeout above the gate's budget, or a
+# hung test suite hangs the run (bash nodes have no default timeout).
+lint_timeouts() {
+  local f
+  for f in "$ROOT"/*/*.yaml; do
+    awk -v f="${f#$ROOT/}" '
+      function check() { if (runs && !timed) print f ": node " id " runs a check script without a timeout" }
+      /^[[:space:]]*- id:/ { check(); id=$3; runs=0; timed=0 }
+      /\.shared\/sh\/(gate|verify|remember-gate|ship-final)\.sh/ { runs=1 }
+      /^[[:space:]]*timeout:[[:space:]]*[0-9]/ { timed=1 }
+      END { check() }' "$f"
+  done
+}
+expect "" "$(lint_timeouts)" "every node that runs a check script declares a timeout"
+# Public writes are scripts: no workflow tells an agent to push or open a PR.
+expect "" "$(grep -lE 'gh pr create|git push' "$ROOT"/*/*.yaml "$ROOT"/*/commands/*.md 2>/dev/null || true)" \
+  "no workflow or command asks an agent to push or open a pull request"
+# Every .shared script a workflow names exists.
+missing=""
+for sh in $(grep -ohE '\.shared/sh/[a-z-]+\.sh' "$ROOT"/*/*.yaml | sort -u); do
+  [ -f "$ROOT/$sh" ] || missing="$missing $sh"
+done
+expect "" "$missing" "every script a workflow names exists"
 
 say "demo repos"
 # workflow test reads packs from the project, so each state gets the pack installed
@@ -101,6 +129,21 @@ variant open redtest "sed -i.bak \"s/'HELLO, ADA'/'nope'/\" test/greet.test.mjs"
 expect false "$(gate_pass)" "gate fails when a test fails"
 expect true "$(gate_pass INPUTS_TEST_CMD=none)" "gate skips the tests with test_cmd none"
 
+variant open operator "printf -- '- [ ] 1.3 [operator] Check the greeting on the live site\\n' >> openspec/changes/add-greeting-shout/tasks.md"
+expect true "$(gate_pass)" "gate passes with an open [operator] task"
+expect true "$(ok_if bash -c 'INPUTS_CHANGE=add-greeting-shout INPUTS_TEST_CMD=none bash "$PACK_DIR/.shared/sh/gate.sh" "$0" | grep -q "OPERATOR 1.3 Check the greeting"' "$WORK/art")" \
+  "gate lists the [operator] task"
+
+cd "$WORK/open"
+rm -f "$WORK/art/flaky.md" "$WORK/flaky-once"
+flaky="test -f '$WORK/flaky-once' || { touch '$WORK/flaky-once'; echo 'first run fails'; exit 1; }"
+expect true "$(gate_pass INPUTS_TEST_CMD="$flaky")" "gate passes a test command that fails once, then passes"
+expect true "$(ok_if grep -q 'first run fails' "$WORK/art/flaky.md")" "gate records the flaky run in flaky.md"
+expect false "$(gate_pass INPUTS_TEST_CMD='exit 1')" "gate still fails a test command that fails twice"
+t0=$(date +%s)
+expect false "$(gate_pass INPUTS_TEST_CMD='sleep 120' INPUTS_CHECK_TIMEOUT_MINUTES=0.05)" "gate fails a test command past its time limit"
+expect true "$([ $(( $(date +%s) - t0 )) -lt 30 ] && echo true || echo false)" "a timed-out command is stopped and not run again"
+
 say "verify"
 cd "$WORK/merged"
 detected=$(bash "$ROOT/.shared/sh/merged-changes.sh")
@@ -115,6 +158,11 @@ expect false "$(verify_pass INPUTS_DOCS_REQUIRED=true)" "verify fails on it with
 
 variant merged archivedtask "sed -i.bak 's/- \\[x\\] 1.2/- [ ] 1.2/' openspec/changes/archive/*-add-greeting-shout/tasks.md"
 expect false "$(verify_pass)" "verify fails when an archived change has an open task"
+
+variant merged archivedoperator "printf -- '- [ ] 1.3 [operator] Check the greeting on the live site\\n' >> openspec/changes/archive/*-add-greeting-shout/tasks.md"
+expect true "$(verify_pass)" "verify passes when an archived change has only [operator] tasks open"
+expect true "$(ok_if bash -c 'INPUTS_TEST_CMD=none bash "$PACK_DIR/.shared/sh/verify.sh" "$0" "$(bash "$PACK_DIR/.shared/sh/merged-changes.sh")" | grep -q "WARN .*operator checks still open: 1.3 Check the greeting"' "$WORK/art")" \
+  "verify warns of the open [operator] task"
 
 variant open leftopen "git commit -q --allow-empty -m 'merge without archive'"
 expect false "$(verify_pass INPUTS_CHANGE=add-greeting-shout)" "verify fails when a merged change is still open"
@@ -144,14 +192,15 @@ cat > "$WORK/fakebin/gh" <<'GH'
 #!/usr/bin/env bash
 case "$1 $2" in
   "auth status") exit 0 ;;
-  "pr create"|"issue create") echo "gh $*" >> "$GH_LOG"; echo "https://example.test/1" ;;
+  "pr create"|"issue create"|"pr edit") echo "gh $*" >> "$GH_LOG"; echo "https://example.test/1" ;;
+  "pr list") echo "${FAKE_PR_LIST:-}" ;;
+  "pr view") echo "${FAKE_PR_VIEW:-{\"url\":\"https://example.test/1\",\"state\":\"OPEN\",\"baseRefName\":\"main\"}}" ;;
   *) exit 1 ;;
 esac
 GH
 chmod +x "$WORK/fakebin/gh"
 export GH_LOG="$WORK/gh.log"
 fakegh() { PATH="$WORK/fakebin:$PATH" "$@"; }
-ok_if() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
 
 variant documented publish "git init -q --bare '$WORK/origin.git' && git remote add origin '$WORK/origin.git'"
 loc="{\"change\":\"add-greeting-shout\",\"base\":\"$(git rev-parse HEAD~1)\"}"
@@ -169,6 +218,70 @@ expect "https://example.test/1" "$(fakegh bash "$ROOT/.shared/sh/open-issue.sh" 
 git remote remove origin
 expect "issue: skipped (the repository has no remote)" "$(fakegh bash "$ROOT/.shared/sh/open-issue.sh" "$WORK/art" "FAIL x")" \
   "open-issue skips without a remote"
+cd "$WORK"
+
+say "ship: sync, final check, publish"
+# ship_branch <name>: a copy of the open demo, pushed to its own origin, on a ship branch
+# with the change archived, as ship leaves it after approval.
+ship_branch() {
+  variant open "$1" "git init -q --bare -b main '$WORK/$1.git' && git remote add origin '$WORK/$1.git' && git push -q origin main"
+  git checkout -qb ship-add-greeting-shout
+  INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/archive.sh" >/dev/null
+}
+# on_origin <repo> <command>: commit to origin's main from a clone of it
+on_origin() {
+  rm -rf "$WORK/clone" && git clone -q "$WORK/$1.git" "$WORK/clone" &&
+  (cd "$WORK/clone" && git config user.email t@example.com && git config user.name t && eval "$2")
+}
+field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.stringify(JSON.parse(s)[process.argv[1]])))' "$1"; }
+final() { INPUTS_CHANGE=add-greeting-shout INPUTS_TEST_CMD="npm test" bash "$ROOT/.shared/sh/ship-final.sh" "$WORK/art" run-1 main "$@"; }
+
+ship_branch shipclean
+on_origin shipclean "echo '# Demo' > README.md && git add README.md && git commit -qm readme && git push -q origin main"
+synced=$(bash "$ROOT/.shared/sh/sync-base.sh")
+expect "true 1 false" "$(field synced <<<"$synced") $(field behind <<<"$synced") $(field conflicted <<<"$synced")" \
+  "sync fetches the base and reports how far behind it is"
+expect true "$(ok_if git merge-base --is-ancestor origin/main HEAD)" "sync merges the base into the branch"
+expect true "$(ok_if test -f README.md)" "the base's commit is on the branch"
+expect true "$(ok_if final true)" "the final check passes on the merged tree"
+
+ship_branch shipconflict
+sed -i.bak 's/Hello, /Hi, /' src/greet.mjs && rm src/greet.mjs.bak && git commit -qam "branch: hi"
+on_origin shipconflict "sed -i.bak 's/Hello, /Hey, /' src/greet.mjs && rm src/greet.mjs.bak && git commit -qam 'base: hey' && git push -q origin main"
+synced=$(bash "$ROOT/.shared/sh/sync-base.sh")
+expect true "$(field conflicted <<<"$synced")" "sync reports a conflicted merge"
+expect '["src/greet.mjs"]' "$(field files <<<"$synced")" "sync names the conflicted files"
+expect false "$(ok_if final true)" "the final check fails while the merge is in progress"
+git merge --abort
+expect false "$(ok_if final true)" "the final check fails when the merge was given up"
+
+variant open shipnoorigin "git checkout -qb ship-x"
+expect false "$(bash "$ROOT/.shared/sh/sync-base.sh" | field synced)" "sync skips without an origin remote"
+
+ship_branch shippublish
+rm -f "$GH_LOG"
+git checkout -q main
+expect false "$(ok_if fakegh env INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/publish-pr.sh" "$WORK/art" main)" \
+  "publish refuses to push the base branch"
+git checkout -q ship-add-greeting-shout
+printf -- '- [ ] 1.3 [operator] Check the greeting on the live site\n' >> openspec/changes/archive/*-add-greeting-shout/tasks.md
+git commit -qam "operator task"
+printf -- '- `tests: npm test`: failed, then passed when run again\n' > "$WORK/art/flaky.md"
+url=$(INPUTS_CHANGE=add-greeting-shout fakegh bash "$ROOT/.shared/sh/publish-pr.sh" "$WORK/art" main)
+expect "https://example.test/1" "$url" "publish opens the PR and prints its URL"
+expect "$(git rev-parse HEAD)" "$(git ls-remote --heads origin ship-add-greeting-shout | cut -f1)" "publish pushes the branch"
+expect true "$(ok_if grep -qF -- "--base main --head ship-add-greeting-shout --title Add shouted greeting" "$GH_LOG")" \
+  "publish titles the PR from the proposal and targets the base"
+body="$WORK/art/pr-body.md"
+expect true "$(ok_if grep -q 'Users want an emphatic greeting' "$body")" "the PR body has the proposal's Why"
+expect true "$(ok_if grep -q -- '- \[ \] 1.3 Check the greeting on the live site' "$body")" "the PR body lists the [operator] task"
+expect true "$(ok_if grep -q 'npm test`: failed, then passed' "$body")" "the PR body lists the flaky check"
+rm -f "$GH_LOG"
+FAKE_PR_LIST=https://example.test/1 fakegh env INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/publish-pr.sh" "$WORK/art" main >/dev/null
+expect true "$(ok_if grep -q '^gh pr edit https://example.test/1' "$GH_LOG")" "publish updates the PR already open for the branch"
+expect false "$(ok_if fakegh env FAKE_PR_VIEW='{"url":"https://example.test/1","state":"OPEN","baseRefName":"develop"}' \
+  INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh/publish-pr.sh" "$WORK/art" main)" \
+  "publish fails when the PR does not read back against the base"
 cd "$WORK"
 
 say "setup"
