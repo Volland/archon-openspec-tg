@@ -7,13 +7,19 @@ requests with [Archon](https://archon.diy), while [Typed Graph](https://typedgra
 Tests can pass while a scenario has no test. This pack's gate cannot: it fails when a
 requirement has no `implements::` link in the code, when a scenario has no
 `verifies::` link on a test, or when a link points at a requirement that does not exist.
+After the merge, `verify` checks the specs again on the merged commit and `remember`
+writes the change's intent (why, what was decided, what it constrains) into the Typed
+Graph docs, so the next agent that touches the code finds it.
 
 | Entrypoint | What it does | Agents |
 |---|---|---|
 | `Volland/openspec-tg:check` | Gate + graph report for one change. Completes with pass true or false | none |
 | `Volland/openspec-tg:ship` | Implement → gate → review (≤4 rounds) → your approval → `openspec archive` → PR | Claude or Codex |
+| `Volland/openspec-tg:verify` | After a merge: spec health on the merged commit + spec report; opens an issue when it fails. Completes with pass true or false | none |
+| `Volland/openspec-tg:remember` | Spec memory: records a change's intent in `lat.md/` (capability docs, Change, decisions, constraints), gated by tg (≤3 rounds) → docs PR | Claude or Codex |
+| `Volland/openspec-tg:after-merge` | `verify`, then `remember` for each change the merge landed when verify passed | Claude or Codex |
 
-How the stages fit together: [how-it-works.md](how-it-works.md).
+How the stages fit together: [how-it-works.md](how-it-works.md). Longer articles, with diagrams: the site in [docs/](docs/index.html) (served by GitHub Pages from `/docs`).
 
 ## Requirements
 
@@ -24,7 +30,7 @@ How the stages fit together: [how-it-works.md](how-it-works.md).
 ## Install
 
 ```bash
-archon plugin add Volland/archon-openspec-tg@v0.1.0
+archon plugin add Volland/archon-openspec-tg@v0.2.0
 archon skill add --pack Volland/archon-openspec-tg   # optional: teaches your coding agent to use it
 ```
 
@@ -39,8 +45,11 @@ Optional settings, in `.archon/packs/Volland.openspec-tg.yaml`:
 
 ```yaml
 settings:
-  test_cmd: "pnpm test"   # default: npm test
+  test_cmd: "pnpm test"   # default: npm test; "none" skips the tests
   base: develop           # default: main
+  verify_scope: all       # default: change (what the merge landed); all: every capability
+  docs_required: true     # default: false (verify only warns of undocumented requirements)
+  open_issue: false       # default: true (verify opens an issue when it fails)
 ```
 
 ## Use
@@ -53,7 +62,63 @@ archon workflow run Volland/openspec-tg:check --input change=add-dark-mode "chec
 # 3. Ship it:
 archon workflow run Volland/openspec-tg:ship --input change=add-dark-mode "ship"
 archon workflow attention        # answer the approval when it pauses
+# 4. After the pull request merges, on the merged main:
+archon workflow run Volland/openspec-tg:after-merge "after merge"
+#    or each step on its own:
+archon workflow run Volland/openspec-tg:verify "verify"
+archon workflow run Volland/openspec-tg:remember --input change=add-dark-mode "remember"
 ```
+
+`verify` finds the changes the merge landed by the new
+`openspec/changes/archive/<date>-<id>/` folders between `HEAD~1` and `HEAD`. Pass
+`--input since=<commit before the merge>` when the merge is not the last commit, or
+`--input change=<id>,<id>` to name them. Run it in a checkout of the merged branch.
+
+A new capability needs a real `## Purpose` (50 characters or more) in its delta spec:
+`openspec archive` otherwise writes a placeholder, and `verify`'s
+`openspec validate --specs --strict` fails on it.
+
+## Run it after every merge
+
+Archon starts a workflow when another run ends through a trigger file in
+`ARCHON_HOME/triggers/`. To run `after-merge` whenever the sdlc pack's merge queue
+merges a pull request (its run ends with outcome `merged`), write this file outside the
+triggers folder, fill in the host, user and checkout, and add it:
+
+```json
+{
+  "version": 1,
+  "sourceInstanceId": "openspec-after-merge",
+  "binding": {
+    "bindingId": "openspec-after-merge",
+    "bindingRevision": null,
+    "hostId": "<archon host id>",
+    "runAsUserId": "<archon user id>",
+    "resource": "openspec-after-merge",
+    "overlap": "queue",
+    "launch": {
+      "cwd": "/path/to/your/repo",
+      "workflowName": "Volland/openspec-tg:after-merge",
+      "inputs": {},
+      "isolation": { "kind": "default" }
+    }
+  },
+  "on": { "runEnded": { "workflowName": "archon-merge-queue", "outcome": "merged" } }
+}
+```
+
+```bash
+archon trigger add openspec-after-merge.json
+archon trigger check                       # validates it against the workflow it starts
+archon trigger remove openspec-after-merge # turns it off
+```
+
+`verify` runs in the launch checkout as it stands, so `cwd` must be a clone that is on
+the base branch and up to date when the merge queue ends (pull it in your deploy hook, or
+run after-merge from CI on `main` instead: `archon workflow run
+Volland/openspec-tg:after-merge "after merge"`). Any other merge source works the same
+way: run `after-merge` on the merged commit. Registering the file starts runs on every
+merge; `remember` opens one docs pull request per merged change.
 
 ## The links the gate checks
 
@@ -78,7 +143,9 @@ archon plugin copy Volland/archon-openspec-tg   # becomes .archon/workflows/open
 ## Develop
 
 ```bash
-tests/run.sh          # builds a demo repo, validates, runs the fixtures, tests the gate
+tests/run.sh          # builds demo repos (open, merged, documented), validates, runs every
+                      # fixture, tests the gates and the gh steps against broken variants
+ARCHON="bun <Archon>/packages/cli/src/cli.ts" tests/run.sh   # against Archon from source
 archon workflow run ship --workflow-source . --cwd ~/some/repo --input change=<id> "try"
 ```
 

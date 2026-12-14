@@ -4,10 +4,11 @@
 #
 #   tests/run.sh
 #
-# 1. Builds a demo repo with OpenSpec + tg and one implemented, linked change.
-# 2. Runs the pack's fixtures against it (AI steps stubbed, scripts real).
-# 3. Runs the gate directly on two broken variants and expects it to fail:
-#    a test without its verifies:: link, and a link to a requirement that does not exist.
+# 1. Builds a demo repo (tests/demo.sh) with OpenSpec + tg and one implemented, linked
+#    change, in three states: open; merged (archived on a branch, merged to main); and
+#    documented (merged, then its lat.md docs written as the remember agent would).
+# 2. Runs each workflow's fixtures in the state they need (AI steps stubbed, scripts real).
+# 3. Runs the gate scripts directly on broken variants and expects them to fail.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,94 +17,157 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export ARCHON_TELEMETRY_DISABLED=1
 
+. "$ROOT/tests/demo.sh"
+
 say() { printf '\n== %s\n' "$*"; }
 
-make_demo() {
-  local d="$1"
-  mkdir -p "$d" && cd "$d"
-  git init -q -b main
-  git config user.email test@example.com && git config user.name test
-  printf '{ "name": "demo", "version": "1.0.0", "scripts": { "test": "node --test" } }\n' > package.json
-  openspec init --tools claude >/dev/null
-  tg init --agent claude --spec openspec --yes --no-update-check >/dev/null
-  local c=openspec/changes/add-greeting-shout
-  mkdir -p "$c/specs/greeting" src test
-  cat > "$c/proposal.md" <<'EOF'
-# Add shouted greeting
+export PACK_DIR="$ROOT"
+pass_of() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).pass))'; }
 
-## Why
-Users want an emphatic greeting when they call greet with shout set to true.
-
-## What Changes
-- Add a shout option to greet.
-EOF
-  cat > "$c/specs/greeting/spec.md" <<'EOF'
-## ADDED Requirements
-
-### Requirement: Shouted greeting
-The system SHALL return the greeting in upper case when shout is requested.
-
-#### Scenario: Shout a name
-- **WHEN** greet is called with name "Ada" and shout true
-- **THEN** it returns "HELLO, ADA"
-EOF
-  printf '## 1. Implementation\n- [x] 1.1 Add shout option\n- [x] 1.2 Test the shout scenario\n' > "$c/tasks.md"
-  cat > src/greet.mjs <<'EOF'
-// @tg: implements:: [[openspec:greeting#Shouted greeting]]
-export function greet(name, shout = false) {
-  const s = `Hello, ${name}`;
-  return shout ? s.toUpperCase() : s;
-}
-EOF
-  cat > test/greet.test.mjs <<'EOF'
-import { test } from 'node:test';
-import assert from 'node:assert';
-import { greet } from '../src/greet.mjs';
-// @tg: verifies:: [[openspec:greeting#Shouted greeting#Shout a name]]
-test('shout a name', () => { assert.equal(greet('Ada', true), 'HELLO, ADA'); });
-EOF
-  git add -A && git commit -qm demo
+gate_pass() {  # gate_pass [VAR=value...]: prints true or false
+  env INPUTS_CHANGE=add-greeting-shout INPUTS_BASE=main INPUTS_TEST_CMD="npm test" "$@" \
+    bash "$ROOT/.shared/sh/gate.sh" "$WORK/art" | pass_of
 }
 
-gate_pass() {  # prints true or false
-  INPUTS_CHANGE=add-greeting-shout INPUTS_BASE=main INPUTS_TEST_CMD="npm test" \
-    bash "$ROOT/.shared/sh/gate.sh" "$WORK/art" \
-    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).pass))'
+# verify_pass [VAR=value...]: verify.sh on what merged-changes.sh detects; true or false
+verify_pass() {
+  env INPUTS_TEST_CMD="npm test" "$@" bash -c '
+    m=$(bash "$PACK_DIR/.shared/sh/merged-changes.sh") &&
+    bash "$PACK_DIR/.shared/sh/verify.sh" "$0" "$m"' "$WORK/art" | pass_of
+}
+
+remember_gate() {  # remember-gate.sh against HEAD~1 (before the docs); prints its JSON
+  local loc
+  loc="{\"change\":\"add-greeting-shout\",\"capabilities\":[\"greeting\"],\"base\":\"$(git rev-parse HEAD~1)\"}"
+  bash "$ROOT/.shared/sh/remember-gate.sh" "$WORK/art" "$loc"
+}
+remember_gate_pass() { remember_gate | pass_of; }
+# remember_gate_fails <FAIL line prefix>: true when the gate fails with that line
+remember_gate_fails() {
+  remember_gate | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+    const o=JSON.parse(s); console.log(!o.pass && o.details.split("\n").some(l=>l.startsWith("FAIL "+process.argv[1])))})' "$1"
 }
 
 failures=0
 expect() {  # expect <want> <got> <label>
   if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "FAIL $3 (want $1, got $2)"; failures=$((failures+1)); fi
 }
+# variant <from> <name> <command run inside the copy>: a broken copy of a demo state.
+# Leave the edit uncommitted: verify reads the merge as HEAD~1..HEAD.
+variant() {
+  rm -rf "$WORK/$2"; cp -r "$WORK/$1" "$WORK/$2"; cd "$WORK/$2"; eval "$3"; find . -name '*.bak' -delete
+}
+
+say "demo repos"
+# workflow test reads packs from the project, so each state gets the pack installed
+# (before the merge, so HEAD~1 stays the commit before it), minus the fixtures that need
+# another state.
+make_demo "$WORK/open"; install_pack "$WORK/open"
+make_demo "$WORK/merged"; install_pack "$WORK/merged" remember/fixtures/recorded.stubs.yaml; merge_demo
+make_demo "$WORK/documented"; install_pack "$WORK/documented" remember/fixtures/unrecorded.stubs.yaml
+merge_demo; document_demo
+cd "$WORK"; echo "open, merged, documented"
 
 say "validate"
-make_demo "$WORK/demo"; cd "$WORK"
-$ARCHON validate workflows --workflow-source "$ROOT" --cwd "$WORK/demo"
+$ARCHON validate workflows --workflow-source "$ROOT" --cwd "$WORK/open"
 
-say "fixtures"
-# workflow test reads packs from the project, so install the pack the way
-# `archon plugin copy` would: as a project pack at .archon/workflows/openspec-tg/.
-mkdir -p "$WORK/demo/.archon/workflows/openspec-tg"
-(cd "$ROOT" && git ls-files -co --exclude-standard | grep -v '^tests/' \
-  | tar -cf - -T -) | tar -xf - -C "$WORK/demo/.archon/workflows/openspec-tg"
-(cd "$WORK/demo" && git add -A && git commit -qm "pack under test")
-$ARCHON workflow test openspec-tg --cwd "$WORK/demo"
+say "fixtures: open change"
+$ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/check" --cwd "$WORK/open"
+$ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/ship" --cwd "$WORK/open"
+
+say "fixtures: merged change"
+$ARCHON workflow test "$WORK/merged/.archon/workflows/openspec-tg/verify" --cwd "$WORK/merged"
+$ARCHON workflow test "$WORK/merged/.archon/workflows/openspec-tg/after-merge" --cwd "$WORK/merged"
+$ARCHON workflow test "$WORK/merged/.archon/workflows/openspec-tg/remember" --cwd "$WORK/merged"
+
+say "fixtures: documented change"
+$ARCHON workflow test "$WORK/documented/.archon/workflows/openspec-tg/remember" --cwd "$WORK/documented"
 
 say "gate"
-variant() {  # variant <name> <command run inside the copy>
-  rm -rf "$WORK/$1"; cp -r "$WORK/demo" "$WORK/$1"; cd "$WORK/$1"; eval "$2"; find . -name '*.bak' -delete
-}
-cd "$WORK/demo"
+cd "$WORK/open"
 expect true "$(gate_pass)" "gate passes on the complete change"
 
-variant unverified "sed -i.bak '/verifies::/d' test/greet.test.mjs"
+variant open unverified "sed -i.bak '/verifies::/d' test/greet.test.mjs"
 expect false "$(gate_pass)" "gate fails when a scenario has no verifies:: link"
 
-variant badlink "sed -i.bak '1s/.*/\\/\\/ @tg: implements:: [[openspec:greeting#No such requirement]]/' src/greet.mjs"
+variant open badlink "sed -i.bak '1s/.*/\\/\\/ @tg: implements:: [[openspec:greeting#No such requirement]]/' src/greet.mjs"
 expect false "$(gate_pass)" "gate fails on a link to a missing requirement"
 
-variant opentask "sed -i.bak 's/- \\[x\\] 1.2/- [ ] 1.2/' openspec/changes/add-greeting-shout/tasks.md"
+variant open opentask "sed -i.bak 's/- \\[x\\] 1.2/- [ ] 1.2/' openspec/changes/add-greeting-shout/tasks.md"
 expect false "$(gate_pass)" "gate fails with an open task"
+
+variant open redtest "sed -i.bak \"s/'HELLO, ADA'/'nope'/\" test/greet.test.mjs"
+expect false "$(gate_pass)" "gate fails when a test fails"
+expect true "$(gate_pass INPUTS_TEST_CMD=none)" "gate skips the tests with test_cmd none"
+
+say "verify"
+cd "$WORK/merged"
+detected=$(bash "$ROOT/.shared/sh/merged-changes.sh")
+expect '{"changes":["add-greeting-shout"],"capabilities":["greeting"],"since":"HEAD~1"}' "$detected" \
+  "merged-changes finds the change the merge archived"
+expect true "$(verify_pass)" "verify passes on the merged change"
+warned=$(INPUTS_TEST_CMD=none bash "$ROOT/.shared/sh/verify.sh" "$WORK/art" "$detected" \
+  | grep -q 'WARN undocumented in lat.md: openspec:greeting#Shouted greeting' && echo true || echo false)
+expect true "$warned" \
+  "verify warns of the undocumented requirement"
+expect false "$(verify_pass INPUTS_DOCS_REQUIRED=true)" "verify fails on it with docs_required"
+
+variant merged archivedtask "sed -i.bak 's/- \\[x\\] 1.2/- [ ] 1.2/' openspec/changes/archive/*-add-greeting-shout/tasks.md"
+expect false "$(verify_pass)" "verify fails when an archived change has an open task"
+
+variant open leftopen "git commit -q --allow-empty -m 'merge without archive'"
+expect false "$(verify_pass INPUTS_CHANGE=add-greeting-shout)" "verify fails when a merged change is still open"
+
+cd "$WORK/documented"
+expect true "$(verify_pass INPUTS_SINCE=HEAD~2 INPUTS_DOCS_REQUIRED=true)" \
+  "verify passes with docs_required once remember's docs are in"
+
+say "remember gate"
+cd "$WORK/documented"
+expect true "$(remember_gate_pass)" "remember gate passes on the recorded docs"
+
+cd "$WORK/merged"
+expect true "$(remember_gate_fails 'undocumented in lat.md')" "remember gate fails before anything is recorded"
+
+variant documented decidedby "printf '%s\\n' '- decided_by:: [[changes#Add shouted greeting]]' >> lat.md/decisions.md"
+expect true "$(remember_gate_fails 'decided_by added')" "remember gate fails on an added decided_by"
+
+variant documented noindex "sed -i.bak '/\\[\\[greeting\\]\\]/d' lat.md/lat.md"
+expect true "$(remember_gate_fails 'tg check')" "remember gate fails on a missing index entry"
+cd "$WORK"
+
+say "publish (gh faked)"
+# memory-pr.sh and open-issue.sh against a local bare remote and a gh that only logs.
+mkdir -p "$WORK/fakebin"
+cat > "$WORK/fakebin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "auth status") exit 0 ;;
+  "pr create"|"issue create") echo "gh $*" >> "$GH_LOG"; echo "https://example.test/1" ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$WORK/fakebin/gh"
+export GH_LOG="$WORK/gh.log"
+fakegh() { PATH="$WORK/fakebin:$PATH" "$@"; }
+ok_if() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
+
+variant documented publish "git init -q --bare '$WORK/origin.git' && git remote add origin '$WORK/origin.git'"
+loc="{\"change\":\"add-greeting-shout\",\"base\":\"$(git rev-parse HEAD~1)\"}"
+expect false "$(ok_if fakegh bash "$ROOT/.shared/sh/memory-pr.sh" "$loc")" "memory-pr refuses to push the base branch"
+git checkout -qb remember-add-greeting-shout
+echo "Shouting is for emphasis only." >> lat.md/greeting.md   # left uncommitted by the agent
+expect "https://example.test/1" "$(fakegh bash "$ROOT/.shared/sh/memory-pr.sh" "$loc")" "memory-pr opens the docs PR"
+expect true "$(ok_if git diff --quiet HEAD)" "memory-pr commits what the agent left uncommitted"
+expect "$(git rev-parse HEAD)" "$(git ls-remote --heads origin remember-add-greeting-shout | cut -f1)" \
+  "memory-pr pushes the branch"
+expect true "$(ok_if grep -qF -- '--base main --head remember-add-greeting-shout' "$GH_LOG")" \
+  "memory-pr targets the base branch"
+expect "https://example.test/1" "$(fakegh bash "$ROOT/.shared/sh/open-issue.sh" "$WORK/art" "FAIL x")" \
+  "open-issue opens an issue"
+git remote remove origin
+expect "issue: skipped (the repository has no remote)" "$(fakegh bash "$ROOT/.shared/sh/open-issue.sh" "$WORK/art" "FAIL x")" \
+  "open-issue skips without a remote"
 cd "$WORK"
 
 say "result"

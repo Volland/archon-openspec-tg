@@ -1,0 +1,10 @@
+# verify fails: nothing is remembered on top of unhealthy specs. remember has no stub,
+# so the fixture fails if the run reaches it.
+fixture:
+  expect: completed
+  reached: [verify]
+verify:
+  pass: false
+  details: "stub: FAIL change add-greeting-shout merged but still open"
+  undocumented: []
+  changes: [add-greeting-shout]

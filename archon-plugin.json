@@ -3,12 +3,20 @@
   "kind": "workflow-pack",
   "name": "openspec-tg",
   "owner": "Volland",
-  "description": "Ship OpenSpec changes to reviewed PRs with Typed Graph (tg) proving every requirement is implemented and every scenario verified.",
-  "compatibility": { "archon": ">=0.19.0" },
+  "description": "Ship OpenSpec changes to reviewed PRs with Typed Graph (tg) proving every requirement is implemented and every scenario verified; after merge, verify the specs and record the change's intent in lat.md.",
+  "compatibility": {
+    "archon": ">=0.19.0"
+  },
   "entrypoints": {
     "ship": "ship/ship.yaml",
-    "check": "check/check.yaml"
+    "check": "check/check.yaml",
+    "verify": "verify/verify.yaml",
+    "remember": "remember/remember.yaml",
+    "after-merge": "after-merge/after-merge.yaml"
   },
-  "skill": { "name": "openspec-tg", "path": "skill" },
+  "skill": {
+    "name": "openspec-tg",
+    "path": "skill"
+  },
   "document": "how-it-works.md"
 }

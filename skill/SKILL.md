@@ -1,6 +1,6 @@
 ---
 name: openspec-tg
-description: Ship or check an OpenSpec change with the Volland/openspec-tg Archon pack. Use when the user asks to implement, ship or check an OpenSpec change ("ship change add-dark-mode", "is change X done?", "run openspec-tg"), after the change's proposal is agreed.
+description: Ship, check, verify or remember an OpenSpec change with the Volland/openspec-tg Archon pack. Use when the user asks to implement, ship or check an OpenSpec change ("ship change add-dark-mode", "is change X done?", "run openspec-tg") after its proposal is agreed, or after a merge to verify the specs and record the change's intent in lat.md ("did the merge leave the specs healthy?", "remember change X").
 ---
 
 # openspec-tg
@@ -46,6 +46,32 @@ archon workflow answer --ref <run-id>:<occurrence> --choose approve   # or: --ch
 
 On approve the change is archived into `openspec/specs/` and a pull request opens.
 
+## After the pull request merges
+
+On a checkout of the merged branch:
+
+```bash
+archon workflow run Volland/openspec-tg:after-merge "after merge"
+```
+
+It runs `verify`, then `remember` for each change the merge landed when verify passed.
+Each can run on its own:
+
+- `verify` (no agents, no cost): `openspec validate --specs --strict` and `--archived`,
+  no merged change still open, `tg check` / `validate` / `ontology check`,
+  `tg trace --gaps --strict` on the merged capabilities, every requirement documented in
+  `lat.md` (a warning unless `docs_required: true`), `tg drift`, tests. Writes
+  `spec-report.md` to the run's artifacts and, on failure, opens an issue.
+  It detects the merged changes from `HEAD~1`; pass `--input since=<commit>` or
+  `--input change=<id>,<id>` when that is wrong.
+- `remember --input change=<id>`: an agent records the change in `lat.md/` (a doc per
+  capability with a section per requirement, the Change, decisions, constraints, code
+  links to decisions) in up to 3 gated rounds, then opens a docs-only pull request.
+  Review that pull request with the user like any other; it never sets `decided_by`, so
+  every decision stays `proposed` until a person decides it.
+
+When `verify` warns `undocumented in lat.md`, offer `remember` for that change.
+
 ## Links the gate checks
 
 - Code: `// @tg: implements:: [[openspec:<capability>#<Requirement>]]` above the
@@ -60,6 +86,9 @@ Per project, in `.archon/packs/Volland.openspec-tg.yaml`:
 
 ```yaml
 settings:
-  test_cmd: "pnpm test"   # default: npm test
+  test_cmd: "pnpm test"   # default: npm test; "none" skips the tests
   base: develop           # default: main
+  verify_scope: all       # default: change
+  docs_required: true     # default: false
+  open_issue: false       # default: true
 ```

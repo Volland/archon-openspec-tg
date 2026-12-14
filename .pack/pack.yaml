@@ -10,4 +10,21 @@ inputs:
     description: Base branch for tg impact / drift / review and the pull request
   test_cmd:
     default: "npm test"
-    description: Command that runs the project's tests
+    description: Command that runs the project's tests ("none" skips them in verify)
+  verify_scope:
+    type: enum
+    values: [change, all]
+    default: change
+    description: >-
+      What verify traces after a merge. change: the capabilities of the changes the merge
+      landed. all: every capability in openspec/specs.
+  docs_required:
+    type: bool
+    default: false
+    description: >-
+      true: verify fails when a requirement in scope has no lat.md section explaining it.
+      false: it only warns, and the remember workflow writes the docs.
+  open_issue:
+    type: bool
+    default: true
+    description: When verify fails, open an issue with the details (needs gh and a remote)

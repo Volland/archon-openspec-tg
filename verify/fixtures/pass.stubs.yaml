@@ -1,0 +1,7 @@
+# The demo repo after a merge that landed change add-greeting-shout, archived:
+# every step is a real script and the check passes (the missing lat.md docs only warn).
+fixture:
+  expect: completed
+  authored: succeeded
+  reached: [detect, gate, report]
+exec-code: true

@@ -1,0 +1,77 @@
+name: remember
+description: |
+  Spec memory: after an OpenSpec change lands, record the intent behind it in the
+  Typed Graph docs (lat.md/) so later agents find it: a doc per capability with a
+  section per requirement, the Change, the decisions from design.md and past agent
+  sessions (tg harvest), the constraints, and the code's links to its decisions.
+  Up to 3 rounds, each gated by tg check / validate / ontology check / sync, every
+  requirement documented, no decided_by and the change named. Opens a docs-only PR.
+  Use when: "remember change add-dark-mode", after verify warns of undocumented requirements.
+  NOT for: implementing or checking a change (ship, check, verify).
+
+inputs:
+  change:
+    required: true
+    description: OpenSpec change id, open (openspec/changes/<id>/) or archived
+
+# base is a pack setting (.pack/pack.yaml): the branch the docs PR targets.
+returns: pr
+
+worktree:
+  enabled: true
+
+nodes:
+  # Fails the run when the change does not exist. Prints the paths the agent reads and
+  # writes tg harvest's candidates to the artifacts.
+  - id: locate
+    bash: bash "$PACK_DIR/.shared/sh/remember-locate.sh" "$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        change: { type: string }
+        dir: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        proposal: { type: string }
+        design: { type: string }
+        base: { type: string }
+        since: { type: string }
+        harvest: { type: string }
+      required: [change, dir, capabilities, proposal, design, base, since, harvest]
+
+  # One round = record -> gate. Each round starts fresh and reads the last gate result.
+  - id: memory
+    depends_on: [locate]
+    loop_group:
+      until_bash: |
+        pass=$gate.output.pass
+        test "$pass" = "true"
+      max_iterations: 3
+      fresh_context: true
+      nodes:
+        - id: record
+          command: record
+          mcp: { path: .mcp.json, optional: true }
+          skills:
+            - { name: tg-docs, optional: true }
+            - { name: tg-harvest, optional: true }
+            - { name: tg-graph, optional: true }
+
+        # Deterministic: never fails the node, prints {pass, details} as JSON.
+        - id: gate
+          depends_on: [record]
+          bash: |
+            loc=$locate.output
+            bash "$PACK_DIR/.shared/sh/remember-gate.sh" "$ARTIFACTS_DIR" "$loc"
+          output_format:
+            type: object
+            properties:
+              pass: { type: boolean }
+              details: { type: string }
+            required: [pass, details]
+
+  # Pushes the run's branch and opens the docs PR with tg review in its body.
+  - id: pr
+    depends_on: [memory]
+    bash: |
+      loc=$locate.output
+      bash "$PACK_DIR/.shared/sh/memory-pr.sh" "$loc"

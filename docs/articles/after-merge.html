@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>After the merge: verify, then remember · openspec-tg</title>
+<meta name="description" content="Post-merge spec verification and Typed Graph spec memory: the verify, remember and after-merge workflows.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html">openspec<span>-tg</span></a>
+    <nav>
+      <a href="three-layers.html">How it fits</a>
+      <a href="ship-and-check.html">Ship &amp; check</a>
+      <a href="after-merge.html" aria-current="page">After merge</a>
+      <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="prose">
+  <h1>After the merge: verify, then remember</h1>
+  <p class="meta">Article 3 of 3 · The <code>verify</code>, <code>remember</code> and <code>after-merge</code> workflows</p>
+
+  <p>
+    A pull request that passed every gate on its branch can still land badly. A
+    concurrent merge renames a requirement, a conflict resolution drops a test, or an
+    archived change turns out to have an unticked task. And when the change is fine, the
+    reasons behind it still live only in the PR thread and an agent's session log, where
+    the next agent will never look. The pack's after-merge half covers both problems.
+  </p>
+
+<pre><code># on the merged main
+archon workflow run Volland/openspec-tg:after-merge "after merge"</code></pre>
+
+  <div class="flow">
+    <div class="step"><b>verify</b><small>child run</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>remember × each merged change</b><small>child runs, one at a time, only if verify passed</small></div>
+  </div>
+
+  <h2>verify: spec health on the merged commit</h2>
+  <p>
+    <code>verify</code> has no agents and no worktree, and does not touch the checkout.
+    It completes with <code>pass</code> true or false.
+  </p>
+  <div class="flow">
+    <div class="step"><b>detect</b><small>what landed</small></div><div class="arrow">→</div>
+    <div class="step"><b>gate</b><small>{pass, details, undocumented, changes}</small></div><div class="arrow">→</div>
+    <div class="step"><b>report</b><small>spec-report.md</small></div><div class="arrow">→</div>
+    <div class="step"><b>issue</b><small>when it failed</small></div>
+  </div>
+
+  <h3>detect: which changes did this merge land?</h3>
+  <p>
+    A change lands as a new folder <code>openspec/changes/archive/&lt;date&gt;-&lt;id&gt;/</code>,
+    so the script lists the folders added between <code>since</code> (default
+    <code>HEAD~1</code>, the first parent of a merge commit) and <code>HEAD</code>, then the
+    capabilities under each one's <code>specs/</code>. You can also name changes with
+    <code>--input change=a,b</code>, or set <code>--input since=&lt;commit&gt;</code> when
+    the merge is not the last commit.
+  </p>
+
+  <h3>gate: the whole project first, then what landed</h3>
+  <ul class="check">
+    <li><code>openspec validate --specs --strict</code>: every current spec is well formed</li>
+    <li><code>openspec validate --archived</code>: every archived change finished its tasks</li>
+    <li>no merged change is still open under <code>openspec/changes/&lt;id&gt;/</code></li>
+    <li><code>tg check</code>, <code>tg validate</code>, <code>tg ontology check</code>: links, schema, typed edges</li>
+    <li><code>tg trace &lt;capabilities&gt; --gaps --strict</code> on what the merge landed</li>
+    <li><em>documented</em>: every requirement has a <code>lat.md</code> section that cites it</li>
+    <li><code>tg drift --since &lt;before the merge&gt;</code>, then the tests</li>
+  </ul>
+  <p>
+    The documented check warns by default and fails with <code>docs_required: true</code>.
+    That lets a team start with warnings and tighten the rule once <code>remember</code>
+    has caught up. <code>verify_scope: all</code> traces every capability in
+    <code>openspec/specs/</code> instead of only the merged ones.
+  </p>
+  <div class="note"><p>
+    A new capability needs a real <code>## Purpose</code> of 50 characters or more in its
+    delta spec. Otherwise <code>openspec archive</code> writes a placeholder, and the
+    strict spec validation above rejects it on the first merge.
+  </p></div>
+
+  <h3>report and issue</h3>
+  <p>
+    <code>spec-report.md</code> holds a table per capability (requirements, implemented,
+    verified, documented), the <code>tg review</code> of the merge, and the project's tg
+    schema exported as SHACL (<code>spec-schema.ttl</code>), all in the run's artifacts.
+    When the gate fails and <code>open_issue</code> is on, a script opens one GitHub issue
+    with the details and the report. With no <code>gh</code>, no login or no remote, it
+    says which and skips. It never fails the run.
+  </p>
+
+  <h2>remember: spec memory</h2>
+  <p>
+    The tests prove the code does what the spec says. They do not say why the spec says
+    it, what was traded away, or which constraint a refactor must not break.
+    <code>remember</code> writes that down in Typed Graph's docs layer,
+    <code>lat.md/</code>, where <code>tg context</code>, <code>tg search</code> and the
+    next run's <em>brief</em> will find it.
+  </p>
+  <div class="flow">
+    <div class="step"><b>locate</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="loop" data-label="memory · up to 3 rounds">
+      <div class="step ai"><b>record</b><small>agent</small></div><div class="arrow">→</div>
+      <div class="step"><b>gate</b><small>bash</small></div>
+    </div><div class="arrow">→</div>
+    <div class="step"><b>pr</b><small>docs-only PR</small></div>
+  </div>
+
+  <h3>locate</h3>
+  <p>
+    Finds the change, open or archived, with its capabilities, proposal and design. It
+    indexes past agent sessions with <code>tg sessions index</code> (best effort) and
+    writes <code>tg harvest</code>'s candidate decisions and constraints since the change
+    began to <code>harvest.md</code>. It also records the current commit, so the gate
+    can see exactly what the agent added.
+  </p>
+
+  <h3>record: what the agent writes</h3>
+  <p>The agent searches first (<code>tg locate</code>, <code>tg search</code>) and extends what exists instead of duplicating it. Then it writes:</p>
+  <ul>
+    <li><strong>A doc per capability</strong>: <code>lat.md/&lt;capability&gt;.md</code> with
+      frontmatter <code>openspec: [&lt;capability&gt;]</code>, a leading paragraph, and one
+      section per requirement citing <code>[[openspec:&lt;cap&gt;#&lt;Requirement&gt;]]</code>.
+      This is what makes <code>tg trace</code> report <code>documented</code>. It also adds
+      the doc's entry to the <code>lat.md/lat.md</code> index.</li>
+    <li><strong>The Change</strong>, with <code>tg record Change</code>, naming the change id.</li>
+    <li><strong>Decisions</strong> from <code>design.md</code> and the harvest, each linked
+      <code>changed_by:: [[changes#&lt;Change&gt;]]</code>, and <code>supersedes::</code>
+      when one replaces an older decision.</li>
+    <li><strong>Code → decision</strong> links,
+      <code>// @tg: implements:: [[decisions#&lt;title&gt;]]</code>, so
+      <code>tg refs</code> leads from a decision to its code.</li>
+    <li><strong>Constraints</strong> on requirements, with
+      <code>constrains:: [[openspec:&lt;cap&gt;#&lt;Requirement&gt;]]</code> and their source.</li>
+  </ul>
+<pre><code>tg record Decision --title "Shout by upper-casing the whole greeting" \
+  --summary "Shouting upper-cases the finished greeting rather than only the name." \
+  --body $'### Context\n\nThe greeting is built once; upper-casing at the end keeps one code path.' \
+  --edge "changed_by:: [[changes#Add shouted greeting]]" --write</code></pre>
+  <p>
+    Two rules are not up to the agent. It never writes <code>decided_by</code>, because
+    only people decide, so every recorded decision stays <code>proposed</code> until a
+    person accepts it. And body headings are <code>###</code>: a <code>##</code> inside a
+    recorded section would become a sibling section of its own.
+  </p>
+
+  <h3>gate: memory that holds together</h3>
+  <ul class="check">
+    <li><code>tg check</code>, <code>tg validate</code>, <code>tg ontology check</code></li>
+    <li><code>tg sync</code> has nothing to write: every inverse and symmetric edge exists on both ends</li>
+    <li>every requirement of the change's capabilities is documented</li>
+    <li>no <code>decided_by</code> was added since locate</li>
+    <li><code>lat.md/</code> names the change id</li>
+  </ul>
+  <p>
+    Three failed rounds fail the run. When the gate passes, a script commits whatever
+    the agent left, refuses to push the base branch, pushes the run's own branch and
+    opens a docs-only pull request with <code>tg review</code> as its body. You review
+    the memory like any other change.
+  </p>
+
+  <h2>after-merge: wiring it to your merges</h2>
+  <p>
+    <code>after-merge</code> runs <code>verify</code> as a child run, then fans out one
+    <code>remember</code> child per merged change, <code>max_parallel: 1</code>, because
+    each one edits the <code>lat.md/lat.md</code> index and parallel docs PRs would
+    conflict. It runs only when <code>$verify.output.pass == true</code>: there is no
+    point remembering intent on top of specs that do not hold. One failed remember does
+    not stop the others.
+  </p>
+  <p>
+    Run it from CI on <code>main</code>, or let Archon start it whenever a merge queue
+    reports a merge. If you use Archon's sdlc merge queue, a run-ended trigger file in
+    <code>ARCHON_HOME/triggers/</code> starts it on the queue's <code>merged</code>
+    outcome. The <a href="https://github.com/Volland/archon-openspec-tg#run-it-after-every-merge">README</a>
+    has the file, and the Archon
+    <a href="https://archon.diy">trigger guide</a> explains run-ended bindings. Whichever
+    way it starts, <code>verify</code> reads the checkout as it stands, so run it in a
+    clone that is on the merged base branch and up to date.
+  </p>
+
+  <h2>Settings</h2>
+<pre><code>settings:
+  verify_scope: all       # default: change (only what the merge landed)
+  docs_required: true     # default: false (undocumented requirements only warn)
+  open_issue: false       # default: true
+  test_cmd: none          # default: npm test
+  base: main              # the branch docs PRs target</code></pre>
+
+  <h2>Proved red, too</h2>
+  <p>
+    The test suite builds the demo repository in three states: open, merged, and
+    documented, with the docs written by hand exactly as the agent should. Then it checks
+    that <code>verify</code> fails on an open task in an archived change, on a merged
+    change still open, and on undocumented requirements with <code>docs_required</code>.
+    It checks that the remember gate fails before anything is recorded, on an added
+    <code>decided_by</code>, and on a missing index entry. And it checks that
+    <code>verify</code> passes with <code>docs_required</code> once the docs are in: what
+    <code>remember</code> writes is exactly what <code>verify</code> asks for.
+  </p>
+
+  <div class="next">
+    <a href="ship-and-check.html">← From agreed change to reviewed PR</a>
+    <a href="../index.html">Home →</a>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>openspec-tg · MIT</span>
+    <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    <a href="https://typedgraph.org">typedgraph.org</a>
+    <a href="https://archon.diy">archon.diy</a>
+    <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intent, links, process: how OpenSpec, Typed Graph and Archon fit · openspec-tg</title>
+<meta name="description" content="How OpenSpec, Typed Graph and Archon divide the work in the openspec-tg pack.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html">openspec<span>-tg</span></a>
+    <nav>
+      <a href="three-layers.html" aria-current="page">How it fits</a>
+      <a href="ship-and-check.html">Ship &amp; check</a>
+      <a href="after-merge.html">After merge</a>
+      <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="prose">
+  <h1>Intent, links, process</h1>
+  <p class="meta">Article 1 of 3 · How OpenSpec, Typed Graph and Archon divide the work</p>
+
+  <p>
+    An AI agent can write code fast. What it cannot do on its own is prove that the
+    code is the code you asked for, keep that proof true as the code changes, or
+    remember next month why it was written that way. The openspec-tg pack splits that
+    problem into three layers. Each one is a separate tool that does one job well.
+  </p>
+
+  <div class="layers">
+    <div class="layer"><b>OpenSpec</b><p><em>What to build.</em> A change is a folder: why, what, the requirements with their scenarios, and the tasks.</p></div>
+    <div class="layer"><b>Typed Graph</b><p><em>Where that intent lives.</em> Typed edges from code to requirements and from tests to scenarios, plus the decisions and constraints behind them.</p></div>
+    <div class="layer"><b>Archon</b><p><em>How the work runs.</em> Agents for judgment, scripts for facts, gates between them, and a record of every run.</p></div>
+  </div>
+
+  <h2>OpenSpec: the change is the contract</h2>
+  <p>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a> keeps the project's
+    current behaviour in <code>openspec/specs/&lt;capability&gt;/spec.md</code> and every
+    proposed change in its own folder, <code>openspec/changes/&lt;id&gt;/</code>:
+  </p>
+<pre><code>openspec/changes/add-greeting-shout/
+├── proposal.md           # why, and what changes
+├── design.md             # optional: how, and the options weighed
+├── tasks.md              # - [ ] checklist the implementer ticks
+└── specs/greeting/spec.md  # the delta: ADDED / MODIFIED / REMOVED requirements</code></pre>
+  <p>A requirement is a SHALL statement with scenarios written as WHEN / THEN:</p>
+<pre><code>## ADDED Requirements
+
+### Requirement: Shouted greeting
+The system SHALL return the greeting in upper case when shout is requested.
+
+#### Scenario: Shout a name
+- **WHEN** greet is called with name "Ada" and shout true
+- **THEN** it returns "HELLO, ADA"</code></pre>
+  <p>
+    You agree the change with your agent (<code>/opsx:propose</code>) before anything
+    is built. When it is done, <code>openspec archive</code> merges the delta into
+    <code>openspec/specs/</code> and moves the folder to
+    <code>openspec/changes/archive/&lt;date&gt;-&lt;id&gt;/</code>. That archive folder
+    matters later: it is how the pack tells which changes a merge landed.
+  </p>
+
+  <h2>Typed Graph: intent you can query</h2>
+  <p>
+    <a href="https://typedgraph.org">Typed Graph</a> (<code>tg</code>) reads the specs,
+    the code, the tests and a docs folder (<code>lat.md/</code>) into one graph. The
+    edges come from one-line comments, so they sit next to the code they describe and
+    move with it:
+  </p>
+<pre><code>// @tg: implements:: [[openspec:greeting#Shouted greeting]]
+// @tg: verifies::   [[openspec:greeting#Shouted greeting#Shout a name]]
+// @tg: implements:: [[decisions#Shout by upper-casing the whole greeting]]</code></pre>
+  <p>With those edges in place, ordinary commands turn into checks:</p>
+  <table>
+    <thead><tr><th>Command</th><th>What it proves</th></tr></thead>
+    <tbody>
+      <tr><td><code>tg check</code></td><td>Every link resolves. A link to a renamed or missing requirement fails.</td></tr>
+      <tr><td><code>tg trace &lt;cap&gt; --gaps --strict</code></td><td>Every requirement has code that implements it, and every scenario has a test that verifies it.</td></tr>
+      <tr><td><code>tg drift --since &lt;base&gt;</code></td><td>No code changed while the intent it realises stayed put.</td></tr>
+      <tr><td><code>tg impact</code> / <code>tg review</code></td><td>What a branch touched in the graph, written up for a reviewer.</td></tr>
+      <tr><td><code>tg trace --json</code></td><td>Per requirement: <code>implemented</code>, <code>verified</code>, <code>documented</code>.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Links resolve against the open change's delta spec before archive and against
+    <code>openspec/specs/</code> after it, so the same comments stay valid across the
+    whole life of a change.
+  </p>
+  <p>
+    The docs layer, <code>lat.md/</code>, is markdown with typed sections: a doc per
+    capability explaining each requirement, the Changes, Decisions and Constraints.
+    <code>tg record</code> adds a typed section, and <code>tg harvest</code> pulls
+    candidate decisions out of past agent sessions. This is what the pack calls
+    <em>spec memory</em>, and <a href="after-merge.html">article 3</a> is about it.
+  </p>
+
+  <h2>Archon: the process, and the record of it</h2>
+  <p>
+    <a href="https://archon.diy">Archon</a> runs workflows written as YAML DAGs. Its
+    rule is <em>YAML coordinates, code computes, agents judge</em>, and the pack follows
+    it closely:
+  </p>
+  <ul>
+    <li><strong>Agent nodes</strong> do what needs judgment: implement the tasks, review
+      the branch against the scenarios, write the docs.</li>
+    <li><strong>Bash nodes</strong> establish facts: every gate is a script that prints
+      <code>{"pass": …, "details": …}</code> and never asks a model whether the tests passed.</li>
+    <li><strong>Loop groups</strong> repeat act → gate until the gate passes, with a fixed
+      number of rounds.</li>
+    <li><strong>A wait node</strong> pauses for a person once, before anything irreversible:
+      archiving the change and opening the pull request.</li>
+    <li><strong>Workflow nodes</strong> start child runs. <code>after-merge</code> is just
+      <code>verify</code> plus one <code>remember</code> per merged change.</li>
+  </ul>
+  <p>
+    Every workflow in the pack ships dry-run <em>fixtures</em>. They stub the agents,
+    run the real scripts against a demo repository, and assert the outcome, including
+    the red paths. A gate that has never been seen failing proves nothing.
+  </p>
+
+  <h2>Why three tools and not one</h2>
+  <p>
+    Each layer can be swapped or read without the others. OpenSpec does not know about
+    code. Typed Graph does not run agents. Archon does not know what a requirement is.
+    The pack is the thin part that joins them: about a dozen shell scripts and five
+    workflow files. The lifecycle it gives you:
+  </p>
+  <div class="flow">
+    <div class="step person"><b>propose</b><small>you + agent</small></div><div class="arrow">→</div>
+    <div class="step"><b>check</b><small>any time, free</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>ship</b><small>rounds → approval → PR</small></div><div class="arrow">→</div>
+    <div class="step person"><b>merge</b><small>your process</small></div><div class="arrow">→</div>
+    <div class="step"><b>verify</b><small>merged specs</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>remember</b><small>spec memory PR</small></div>
+  </div>
+  <p class="legend">Legend: <span class="l-ai"></span>agents <span class="l-code"></span>scripts only <span class="l-person"></span>people</p>
+
+  <div class="next">
+    <a href="../index.html">← Home</a>
+    <a href="ship-and-check.html">Next: from agreed change to reviewed PR →</a>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>openspec-tg · MIT</span>
+    <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    <a href="https://typedgraph.org">typedgraph.org</a>
+    <a href="https://archon.diy">archon.diy</a>
+    <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
+  </div>
+</footer>
+</body>
+</html>

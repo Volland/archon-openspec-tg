@@ -1,0 +1,70 @@
+name: verify
+description: |
+  After a merge, check the specs on the merged commit with no agent and no cost:
+  every current spec valid, every archived change finished, tg links, schema and
+  typed edges sound, every requirement the merge landed implemented, verified and
+  (warned or required) documented in lat.md, no drift, tests green. Writes a spec
+  report (per-capability counts, tg review, the schema as SHACL) and, when the
+  check fails, opens an issue. Completes with pass true or false.
+  Use when: "did the merge leave the specs healthy?", after a pull request lands, in CI on main.
+  NOT for: an open change before merge (use check).
+
+inputs:
+  change:
+    default: ""
+    description: >-
+      Change ids the merge landed, comma-separated. Empty: every change archived
+      between since and HEAD (a new openspec/changes/archive/<date>-<id>/ folder).
+  since:
+    default: ""
+    description: The commit before the merge (default HEAD~1)
+
+# verify_scope, docs_required, open_issue and test_cmd are pack settings (.pack/pack.yaml).
+returns: { node: gate, outcome: pass, summary: details }
+# A probe, not a step of the work item: it never stops, ends or moves the item.
+observes: true
+
+worktree:
+  enabled: false
+mutates_checkout: false
+
+nodes:
+  # Which changes the merge landed and the capabilities they touch.
+  - id: detect
+    bash: bash "$PACK_DIR/.shared/sh/merged-changes.sh"
+    output_format:
+      type: object
+      properties:
+        changes: { type: array, items: { type: string } }
+        capabilities: { type: array, items: { type: string } }
+        since: { type: string }
+      required: [changes, capabilities, since]
+
+  # Deterministic: never fails the node, prints {pass, details, undocumented}.
+  - id: gate
+    depends_on: [detect]
+    bash: |
+      merged=$detect.output
+      bash "$PACK_DIR/.shared/sh/verify.sh" "$ARTIFACTS_DIR" "$merged"
+    output_format:
+      type: object
+      properties:
+        pass: { type: boolean }
+        details: { type: string }
+        undocumented: { type: array, items: { type: string } }
+        # The changes the merge landed: after-merge runs remember for each.
+        changes: { type: array, items: { type: string } }
+      required: [pass, details, undocumented, changes]
+
+  - id: report
+    depends_on: [gate]
+    bash: |
+      merged=$detect.output
+      bash "$PACK_DIR/.shared/sh/spec-report.sh" "$ARTIFACTS_DIR" "$merged"
+
+  - id: issue
+    depends_on: [report]
+    when: "$gate.output.pass == false && $INPUTS.open_issue == 'true'"
+    bash: |
+      details=$gate.output.details
+      bash "$PACK_DIR/.shared/sh/open-issue.sh" "$ARTIFACTS_DIR" "$details"

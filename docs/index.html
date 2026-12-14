@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openspec-tg: spec-driven changes, proven in the code graph</title>
+<meta name="description" content="An Archon workflow pack that ships OpenSpec changes to reviewed pull requests, with Typed Graph proving every requirement is implemented, every scenario verified and every merged change remembered.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="index.html">openspec<span>-tg</span></a>
+    <nav>
+      <a href="articles/three-layers.html">How it fits</a>
+      <a href="articles/ship-and-check.html">Ship &amp; check</a>
+      <a href="articles/after-merge.html">After merge</a>
+      <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <h1>Specs that the code has to answer to.</h1>
+    <p class="lede">
+      <strong>openspec-tg</strong> is an <a href="https://archon.diy">Archon</a> workflow pack.
+      It takes an agreed <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a> change
+      to a reviewed pull request. <a href="https://typedgraph.org">Typed Graph</a> proves
+      every requirement is implemented and every scenario is verified, and after the merge
+      the pack records why the change was made, so the next agent finds it.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="articles/three-layers.html">Read how it works</a>
+      <a class="btn" href="https://github.com/Volland/archon-openspec-tg">Install from GitHub</a>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>The problem it closes</h2>
+      <p style="max-width:68ch">
+        Tests can pass while a scenario has no test, or while a test proves something else.
+        A spec can say one thing and the code another, and nobody notices until the next
+        change breaks it. The pack's gates are built from links, not from trust: a
+        requirement with no <code>implements::</code> edge, a scenario with no
+        <code>verifies::</code> edge, or a link that points at nothing fails the run.
+      </p>
+      <pre><code>// @tg: implements:: [[openspec:greeting#Shouted greeting]]
+export function greet(name, shout = false) { /* … */ }
+
+// @tg: verifies:: [[openspec:greeting#Shouted greeting#Shout a name]]
+test('shout a name', () =&gt; { assert.equal(greet('Ada', true), 'HELLO, ADA'); });</code></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Five workflows, one lifecycle</h2>
+      <table>
+        <thead><tr><th>Entrypoint</th><th>What it does</th><th>Agents</th></tr></thead>
+        <tbody>
+          <tr><td><code>check</code></td><td>The deterministic gate and a graph report for one open change. Completes with pass true or false.</td><td>none</td></tr>
+          <tr><td><code>ship</code></td><td>Implement → gate → review, up to 4 rounds, then your approval, <code>openspec archive</code> and a pull request.</td><td>Claude or Codex</td></tr>
+          <tr><td><code>verify</code></td><td>After a merge: spec health on the merged commit and a spec report. Opens an issue when it fails.</td><td>none</td></tr>
+          <tr><td><code>remember</code></td><td>Spec memory: writes a change's intent into <code>lat.md/</code> in tg-gated rounds, then opens a docs PR.</td><td>Claude or Codex</td></tr>
+          <tr><td><code>after-merge</code></td><td><code>verify</code>, then <code>remember</code> for each change the merge landed.</td><td>Claude or Codex</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Articles</h2>
+      <div class="grid">
+        <a class="card" href="articles/three-layers.html">
+          <span class="tag">01 · Concepts</span>
+          <h3>Intent, links, process</h3>
+          <p>How OpenSpec, Typed Graph and Archon divide the work, and why each layer does only one job.</p>
+        </a>
+        <a class="card" href="articles/ship-and-check.html">
+          <span class="tag">02 · Before merge</span>
+          <h3>From agreed change to reviewed PR</h3>
+          <p>The ship and check workflows, node by node: the brief, the rounds, the gate, the review and the one pause for a person.</p>
+        </a>
+        <a class="card" href="articles/after-merge.html">
+          <span class="tag">03 · After merge</span>
+          <h3>Verify, then remember</h3>
+          <p>Checking the specs on the merged commit, and turning a landed change into spec memory that later agents can find.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Built on</h2>
+      <div class="grid">
+        <a class="card" href="https://github.com/Fission-AI/OpenSpec">
+          <span class="tag">What to build</span>
+          <h3>OpenSpec</h3>
+          <p>Changes as folders: a proposal, delta specs with requirements and scenarios, and tasks. Archived into the living specs when done.</p>
+        </a>
+        <a class="card" href="https://typedgraph.org">
+          <span class="tag">Where it lives</span>
+          <h3>Typed Graph (tg)</h3>
+          <p>Typed edges from code and tests to requirements, decisions and constraints, with trace, drift, review and a docs layer in <code>lat.md/</code>.</p>
+        </a>
+        <a class="card" href="https://archon.diy">
+          <span class="tag">How it runs</span>
+          <h3>Archon</h3>
+          <p>Workflows as YAML DAGs of agent, script, loop and wait nodes, with gates, fixtures, triggers and an audit trail.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Install</h2>
+<pre><code>npm install -g @fission-ai/openspec@latest @typedgraph/cli
+archon plugin add Volland/archon-openspec-tg
+archon skill add --pack Volland/archon-openspec-tg   # optional: teaches your coding agent the pack
+
+# in each repository
+openspec init --tools claude
+tg init --agent claude --spec openspec</code></pre>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>openspec-tg · MIT</span>
+    <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    <a href="https://typedgraph.org">typedgraph.org</a>
+    <a href="https://archon.diy">archon.diy</a>
+    <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
+  </div>
+</footer>
+</body>
+</html>
