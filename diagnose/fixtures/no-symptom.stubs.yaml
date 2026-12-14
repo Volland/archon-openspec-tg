@@ -1,0 +1,8 @@
+# The command fails, but not with the symptom: red refuses it.
+fixture:
+  expect: failed
+  fail-node: red
+  inputs: { change: fix-shout }
+  reached: [preflight, reproduce]
+exec-code: true
+reproduce: { built: true, command: "echo something else; exit 1", symptom: "greet ignores shout", summary: "stub" }

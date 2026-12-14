@@ -13,7 +13,8 @@
     "check": "check/check.yaml",
     "verify": "verify/verify.yaml",
     "remember": "remember/remember.yaml",
-    "after-merge": "after-merge/after-merge.yaml"
+    "after-merge": "after-merge/after-merge.yaml",
+    "diagnose": "diagnose/diagnose.yaml"
   },
   "skill": {
     "name": "openspec-tg",

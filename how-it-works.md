@@ -12,6 +12,10 @@ groups:
     blurb: Implement, gate, review, approve, archive, sync, final check, PR
     kind: build
     stages: [ship]
+  - name: Diagnose
+    blurb: Reproduce a bug (proven red), fix it (proven green), record it as a scenario
+    kind: fix
+    stages: [diagnose]
   - name: After merge
     blurb: Verify the merged specs, then record each change's intent in lat.md
     kind: memory
@@ -98,6 +102,31 @@ preflight ─▶ brief ─▶ ┌ rounds (≤4) ──────────�
 9. **publish** (a script) builds the title and body from the archived proposal (its
    "Why", the `[operator]` tasks, flaky checks, `tg review`), pushes, opens the PR or
    updates the open one, and reads it back.
+
+## diagnose
+
+```
+preflight ─▶ reproduce ─▶ red ─▶ fix ─────────────▶ green ─▶ gate
+ (bash)      (agent)     (bash)  (agent, resumes    (bash)   (bash)
+                │                 reproduce)          │
+                └▶ no-loop (cancel)  └▶ not-fixed (cancel)
+```
+
+1. **preflight** checks the tools, the change id and a clean checkout, and records the
+   start commit.
+2. **reproduce** builds one command that fails on the bug and names the symptom string
+   its output shows. It may add files but not change existing ones. No loop: the run is
+   cancelled.
+3. **red** (a script) runs the command: it must fail, show the symptom, and run against
+   files unchanged since the start.
+4. **fix** continues reproduce's session: hypotheses against the loop (`[DEBUG-n]`
+   logging), the fix, the OpenSpec change (proposal with the root cause, a scenario for
+   the correct behaviour, tasks ticked), a regression test with `@tg: verifies::`, and a
+   commit.
+5. **green** (a script): committed and clean, no `[DEBUG-` line added, the loop passes,
+   the regression test passes, is linked, and fails with the fix reverted (existing
+   files put back as at the start, the test kept). The checkout is then restored.
+6. **gate** is ship's gate on the fix change; the run returns it.
 
 ## check
 

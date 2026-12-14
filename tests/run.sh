@@ -73,7 +73,7 @@ lint_timeouts() {
     awk -v f="${f#$ROOT/}" '
       function check() { if (runs && !timed) print f ": node " id " runs a check script without a timeout" }
       /^[[:space:]]*- id:/ { check(); id=$3; runs=0; timed=0 }
-      /\.shared\/sh\/(gate|verify|remember-gate|ship-final)\.sh/ { runs=1 }
+      /\.shared\/sh\/(gate|verify|remember-gate|ship-final|diagnose-red|diagnose-green)\.sh/ { runs=1 }
       /^[[:space:]]*timeout:[[:space:]]*[0-9]/ { timed=1 }
       END { check() }' "$f"
   done
@@ -106,6 +106,7 @@ say "fixtures: open change"
 $ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/check" --cwd "$WORK/open"
 $ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/ship" --cwd "$WORK/open"
 $ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/propose" --cwd "$WORK/open"
+$ARCHON workflow test "$WORK/open/.archon/workflows/openspec-tg/diagnose" --cwd "$WORK/open"
 
 say "fixtures: merged change"
 $ARCHON workflow test "$WORK/merged/.archon/workflows/openspec-tg/verify" --cwd "$WORK/merged"
@@ -180,6 +181,55 @@ expect true "$(ok_if env INPUTS_CHANGE=add-greeting-shout bash "$ROOT/.shared/sh
   "propose commit commits the approved draft"
 expect "openspec: propose add-greeting-shout" "$(git log -1 --format=%s)" "the commit names the change"
 expect true "$(ok_if git diff --quiet HEAD)" "nothing of the draft is left uncommitted"
+
+say "diagnose"
+# A bug planted in the open demo (shout is ignored), then fixed with a regression test.
+loop="node --test test/greet.test.mjs"
+red() { ok_if bash "$ROOT/.shared/sh/diagnose-red.sh" "$WORK/art" "$start" "$@"; }
+green() { ok_if bash "$ROOT/.shared/sh/diagnose-green.sh" "$WORK/art" "$start" "$loop" "${1:-$fixjson}"; }
+# green_refuses <FAIL line prefix>: true when green fails, and fails for that reason
+green_refuses() {
+  local out
+  if out=$(bash "$ROOT/.shared/sh/diagnose-green.sh" "$WORK/art" "$start" "$loop" "$fixjson" 2>&1); then echo false; return; fi
+  printf '%s\n' "$out" | grep -q "^FAIL $1" && echo true || { printf '%s\n' "$out" | grep '^FAIL' >&2; echo false; }
+}
+regression() {  # regression <file> <assertion>: a regression test linked to the scenario
+  printf '%s\n' "import { test } from 'node:test';" "import assert from 'node:assert';" \
+    "import { greet } from '../src/greet.mjs';" "${3:-// @tg: verifies:: [[openspec:greeting#Shouted greeting#Shout a name]]}" \
+    "test('shout regression', () => { $2 });" > "$1"
+}
+fixjson='{"regression_cmd":"node --test test/shout-regression.test.mjs","regression_files":["test/shout-regression.test.mjs"]}'
+
+variant open dbug "sed -i.bak 's/return shout ? s.toUpperCase() : s;/return s;/' src/greet.mjs && rm src/greet.mjs.bak && git commit -qam 'bug: shout ignored'"
+start=$(git rev-parse HEAD)
+expect true "$(red "$loop" "HELLO, ADA")" "red: the loop fails on the bug and shows the symptom"
+expect false "$(red "$loop" "no such text")" "red: refused when the output does not show the symptom"
+expect false "$(red true "HELLO")" "red: refused when the loop passes"
+echo '// edited' >> src/greet.mjs
+expect false "$(red "$loop" "HELLO, ADA")" "red: refused when the code changed since the start"
+git checkout -q src/greet.mjs
+
+variant dbug dfixed "sed -i.bak 's/return s;/return shout ? s.toUpperCase() : s;/' src/greet.mjs && rm src/greet.mjs.bak"
+regression test/shout-regression.test.mjs "assert.equal(greet('Bob', true), 'HELLO, BOB');"
+git add -A && git commit -qm "fix: shout"
+expect true "$(green)" "green: passes a committed fix whose regression test catches the bug"
+expect true "$(ok_if test -z "$(git status --porcelain)")" "green: the checkout is restored after reverting the fix"
+expect "return shout ? s.toUpperCase() : s;" "$(grep -o 'return shout.*' src/greet.mjs)" "green: the fix is back in place"
+
+variant dfixed ddebug "echo '// [DEBUG-1] trace' >> src/greet.mjs && git commit -qam debug"
+expect true "$(green_refuses 'no debug')" "green: refused with a [DEBUG- line left in"
+variant dfixed ddirty "echo '// wip' >> src/greet.mjs"
+expect true "$(green_refuses 'committed: uncommitted')" "green: refused with uncommitted changes"
+variant dbug dweak "sed -i.bak 's/return s;/return shout ? s.toUpperCase() : s;/' src/greet.mjs && rm src/greet.mjs.bak"
+regression test/shout-regression.test.mjs "assert.equal(greet('Bob'), 'Hello, Bob');"
+git add -A && git commit -qm "fix with a weak test"
+expect true "$(green_refuses 'regression: the test passes with the fix reverted')" "green: refused when the regression test passes without the fix"
+variant dbug dunlinked "sed -i.bak 's/return s;/return shout ? s.toUpperCase() : s;/' src/greet.mjs && rm src/greet.mjs.bak"
+regression test/shout-regression.test.mjs "assert.equal(greet('Bob', true), 'HELLO, BOB');" "// no link"
+git add -A && git commit -qm "fix without a link"
+expect true "$(green_refuses 'regression: no regression file carries')" "green: refused when the regression test carries no verifies:: link"
+cd "$WORK/dbug"
+expect true "$(green_refuses 'committed: nothing was committed')" "green: refused when nothing was committed"
 
 say "verify"
 cd "$WORK/merged"

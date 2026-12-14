@@ -1,0 +1,8 @@
+# Red passes; the fix step cannot fix it: the run stops, nothing is claimed.
+fixture:
+  expect: cancelled
+  inputs: { change: fix-shout }
+  reached: [preflight, reproduce, red, fix, not-fixed]
+exec-code: true
+reproduce: { built: true, command: "echo 'greet ignores shout'; exit 1", symptom: "greet ignores shout", summary: "stub" }
+fix: { fixed: false, root_cause: "", regression_cmd: "", regression_files: [], summary: "stub: no idea" }

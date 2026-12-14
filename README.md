@@ -16,6 +16,7 @@ Graph docs, so the next agent that touches the code finds it.
 | `Volland/openspec-tg:propose` | Shape an idea into an OpenSpec change with you: draft → validate → your answer, round by round. Commits only a draft you approved with no comment, unchanged since you saw it | Claude or Codex |
 | `Volland/openspec-tg:check` | Gate + graph report for one change. Completes with pass true or false | none |
 | `Volland/openspec-tg:ship` | Implement → gate → review (≤4 rounds) → your approval → `openspec archive` → merge the base → final check → PR (opened by a script, read back) | Claude or Codex |
+| `Volland/openspec-tg:diagnose` | A hard bug: a feedback loop proven red → the fix → proven green (the regression test must fail with the fix reverted) → an OpenSpec scenario with a linked test → ship's gate | Claude or Codex |
 | `Volland/openspec-tg:verify` | After a merge: spec health on the merged commit + spec report; opens an issue when it fails. Completes with pass true or false | none |
 | `Volland/openspec-tg:remember` | Spec memory: records a change's intent in `lat.md/` (capability docs, Change, decisions, constraints), gated by tg (≤3 rounds) → docs PR | Claude or Codex |
 | `Volland/openspec-tg:after-merge` | `verify`, then `remember` for each change the merge landed when verify passed | Claude or Codex |
@@ -117,6 +118,9 @@ archon workflow run Volland/openspec-tg:check --input change=add-dark-mode "chec
 # 3. Ship it:
 archon workflow run Volland/openspec-tg:ship --input change=add-dark-mode "ship"
 archon workflow attention        # answer the approval when it pauses
+#    A hard bug instead: reproduce, prove, fix, prove, then ship the fix change
+archon workflow run Volland/openspec-tg:diagnose --input change=fix-double-charge \
+  "Checkout charges the card twice when the gateway times out"
 # 4. After the pull request merges, on the merged main:
 archon workflow run Volland/openspec-tg:after-merge "after merge"
 #    or each step on its own:

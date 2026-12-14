@@ -72,6 +72,19 @@ A task only a person can check is written `- [ ] 1.3 [operator] <task>` in `task
 The gate lists it instead of failing, and the PR shows it under "Left to the operator".
 Tick it once the user has checked it.
 
+## Hard bugs
+
+For a bug that needs investigating, run `diagnose` with a fix change id and the symptom
+in the user's words:
+
+```bash
+archon workflow run Volland/openspec-tg:diagnose --input change=fix-<what> "<the symptom>"
+```
+
+It reproduces the bug before any fix (a script proves the loop fails with the symptom),
+and proves the fix afterwards: the regression test must fail with the fix reverted. Its
+result is ship's gate on the fix change; ship that change as usual.
+
 ## After the pull request merges
 
 On a checkout of the merged branch:
