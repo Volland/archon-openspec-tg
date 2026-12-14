@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "kind": "workflow-pack",
+  "name": "openspec-tg",
+  "owner": "Volland",
+  "description": "Ship OpenSpec changes to reviewed PRs with Typed Graph (tg) proving every requirement is implemented and every scenario verified.",
+  "compatibility": { "archon": ">=0.19.0" },
+  "entrypoints": {
+    "ship": "ship/ship.yaml",
+    "check": "check/check.yaml"
+  },
+  "skill": { "name": "openspec-tg", "path": "skill" },
+  "document": "how-it-works.md"
+}

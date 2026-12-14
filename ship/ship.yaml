@@ -1,0 +1,185 @@
+name: ship
+description: |
+  Take one agreed OpenSpec change (openspec/changes/<id>/) to a reviewed pull
+  request, with Typed Graph (tg) keeping code and tests linked to the spec.
+  Each round: implement -> deterministic gate (tasks ticked, openspec validate,
+  tg check, tg trace --gaps --strict, tg drift, tests) -> review against the
+  scenarios and the tg graph report. Up to 4 rounds. You approve, then the
+  change is archived into openspec/specs/ and the PR is opened.
+  Use when: "ship openspec change add-dark-mode", "implement change <id>".
+  NOT for: writing the proposal (run /opsx:propose first and agree it),
+  reviewing an existing PR, or work without a change folder.
+
+inputs:
+  change:
+    required: true
+    description: OpenSpec change id, the folder name under openspec/changes/
+
+# base and test_cmd are pack settings (.pack/pack.yaml).
+nodes:
+  # Fails the run before any AI spend if a tool is missing, the change folder
+  # does not exist, or the change does not validate.
+  - id: preflight
+    bash: bash "$PACK_DIR/.shared/sh/preflight.sh"
+
+  # Read-only brief: what the change asks for and what tg says about the code
+  # it will touch. Every implement round reads it.
+  - id: brief
+    depends_on: [preflight]
+    mcp: { path: .mcp.json, optional: true }
+    skills:
+      - { name: tg-impact, optional: true }
+      - { name: tg-trace, optional: true }
+    mutates_checkout: false
+    output_type: brief
+    prompt: |
+      You are preparing a brief for an implementer. Do not edit any file.
+
+      OpenSpec change: openspec/changes/$INPUTS.change/
+      Read proposal.md, design.md (if present), tasks.md and every delta spec
+      under specs/. Then use Typed Graph (the mcp__tg__* tools if present, otherwise the
+      `tg` CLI): `tg context <file#symbol>` for each existing symbol the tasks will
+      change, `tg search` for related decisions and constraints, and
+      `tg trace <capability> --gaps` for each capability in the change.
+
+      Write the brief with these headings:
+      ## Requirements and scenarios
+        Each ADDED / MODIFIED / REMOVED requirement and its scenarios, with the
+        link ids code and tests must use:
+        [[openspec:<capability>#<Requirement>]] and
+        [[openspec:<capability>#<Requirement>#<Scenario>]]
+      ## Code that will change
+        Symbols and files, with the constraints, decisions and tests tg binds to them
+      ## Risks
+        Constraints from tg context that the tasks might break
+
+  # One round = implement -> gate -> report -> review. A round passes only when
+  # the gate passes AND the reviewer says ready. Each round starts fresh and
+  # reads the previous round's gate result and review.
+  - id: rounds
+    depends_on: [brief]
+    loop_group:
+      until_bash: |
+        pass=$gate.output.pass
+        verdict=$review.output.verdict
+        test "$pass" = "true" && test "$verdict" = "ready"
+      max_iterations: 4
+      on_exhausted: complete
+      fresh_context: true
+      nodes:
+        - id: implement
+          mcp: { path: .mcp.json, optional: true }
+          skills:
+            - { name: tg-impact, optional: true }
+            - { name: tg-trace, optional: true }
+          prompt: |
+            Implement OpenSpec change "$INPUTS.change" in this repository.
+
+            Brief:
+            $brief.output
+
+            Previous round's gate result (empty on the first round):
+            $LOOP_PREV.gate.output.details
+
+            Previous round's review (empty on the first round):
+            $LOOP_PREV.review.output.report
+
+            Rules:
+            1. Work through openspec/changes/$INPUTS.change/tasks.md in order and
+               tick each task (- [x]) when it is done. On a later round, fix what
+               the gate and the review reported first.
+            2. Before editing an existing symbol, run `tg context <file#symbol>`
+               and respect the constraints it returns.
+            3. On the line above the function, class or file that realises a
+               requirement:  // @tg: implements:: [[openspec:<capability>#<Requirement>]]
+               Directly above the test that proves a scenario:
+               // @tg: verifies:: [[openspec:<capability>#<Requirement>#<Scenario>]]
+               Use the exact requirement and scenario names from the delta spec.
+            4. Every scenario needs a test. `tg trace <capability> --gaps` must
+               come back empty.
+            5. Do not archive the change and do not push. Commit your work.
+
+        # Deterministic: never fails the node, prints {pass, details} as JSON.
+        - id: gate
+          depends_on: [implement]
+          bash: bash "$PACK_DIR/.shared/sh/gate.sh" "$ARTIFACTS_DIR"
+          output_format:
+            type: object
+            properties:
+              pass: { type: boolean }
+              details: { type: string }
+            required: [pass, details]
+
+        - id: report
+          depends_on: [gate]
+          bash: bash "$PACK_DIR/.shared/sh/graph-report.sh" "$ARTIFACTS_DIR"
+
+        - id: review
+          depends_on: [report]
+          mcp: { path: .mcp.json, optional: true }
+          skills:
+            - { name: tg-trace, optional: true }
+            - { name: tg-audit, optional: true }
+          mutates_checkout: false
+          output_format:
+            type: object
+            properties:
+              verdict: { type: string, enum: [ready, changes] }
+              report: { type: string }
+            required: [verdict, report]
+          prompt: |
+            Review the branch for OpenSpec change "$INPUTS.change" against
+            $INPUTS.base. Do not edit any file.
+
+            Gate result: pass=$gate.output.pass
+            $gate.output.details
+
+            Typed Graph report (impact, drift, review):
+            $report.output
+
+            The requirements are in openspec/changes/$INPUTS.change/specs/.
+            Check the links yourself with tg (tg trace, tg_cypher): a link can
+            resolve and still sit on the wrong code, or a test can carry a
+            verifies:: line without asserting the scenario's THEN.
+
+            Write the report with these headings:
+            ## Scenarios -> tests   (every scenario, the test that verifies it and whether it asserts the THEN, or MISSING)
+            ## Requirements -> code (every requirement and the code that implements it)
+            ## Graph impact         (what tg impact shows outside the change, and whether it is intended)
+            ## Drift                (tg drift findings and whether this change caused them)
+            ## Findings             (blocking first)
+
+            verdict = "ready" only if the gate passed, no scenario is MISSING
+            and there is no blocking finding. Otherwise "changes".
+
+  - id: approve
+    depends_on: [rounds]
+    wait:
+      attention: >-
+        OpenSpec change $INPUTS.change finished its rounds. Read the last
+        review and graph-report.md in the run's artifacts. Approve to archive
+        the change into openspec/specs and open the pull request; reject to stop.
+      form: approval
+
+  - id: stop
+    depends_on: [approve]
+    when: "$approve.output.decision == 'reject'"
+    cancel: "Rejected at review."
+
+  # openspec archive merges the delta specs into openspec/specs/ and moves the
+  # change to openspec/changes/archive/; tg check runs again on the result.
+  - id: archive
+    depends_on: [approve]
+    when: "$approve.output.decision == 'approve'"
+    bash: bash "$PACK_DIR/.shared/sh/archive.sh"
+
+  - id: pr
+    depends_on: [archive]
+    prompt: |
+      Push the current branch and open a pull request against $INPUTS.base with gh.
+      Title: the first heading of the archived proposal.md for "$INPUTS.change"
+      (openspec/changes/archive/*-$INPUTS.change/proposal.md).
+      Body:
+      - two or three sentences from the proposal's "Why"
+      - the output of `tg review --since $INPUTS.base --format markdown`
+      Print the pull request URL as the last line.

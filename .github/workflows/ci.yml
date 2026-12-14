@@ -1,0 +1,26 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      ARCHON_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install OpenSpec and Typed Graph
+        run: npm install -g @fission-ai/openspec@latest @typedgraph/cli
+      - name: Install Archon
+        run: |
+          curl -fsSL https://archon.diy/install | INSTALL_DIR="$HOME/.local/bin" bash -s -- --providers claude
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Set a default provider (validation needs one; no AI call is made)
+        run: archon ai default claude
+      - name: Test
+        run: tests/run.sh

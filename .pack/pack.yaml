@@ -1,0 +1,13 @@
+# Settings every workflow of the pack reads as $INPUTS.<name> / INPUTS_<NAME>.
+# A project sets them once in .archon/packs/Volland.openspec-tg.yaml:
+#
+#   settings:
+#     test_cmd: "pnpm test"
+#     base: develop
+inputs:
+  base:
+    default: main
+    description: Base branch for tg impact / drift / review and the pull request
+  test_cmd:
+    default: "npm test"
+    description: Command that runs the project's tests

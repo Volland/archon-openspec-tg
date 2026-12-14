@@ -1,0 +1,7 @@
+# Every step is a real script: the demo change is complete, so the gate passes.
+fixture:
+  expect: completed
+  authored: succeeded
+  inputs: { change: add-greeting-shout }
+  reached: [preflight, gate, report]
+exec-code: true

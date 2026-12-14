@@ -1,0 +1,11 @@
+# The reviewer never says ready, so the rounds run out (4) and the person
+# rejects: the run is cancelled and nothing is archived or pushed.
+fixture:
+  expect: cancelled
+  inputs: { change: add-greeting-shout }
+  reached: [preflight, rounds, approve, stop]
+exec-code: true
+brief: "stub brief"
+implement: "stub: implemented"
+review: { verdict: changes, report: "stub: scenario Shout a name is MISSING" }
+approve: { decision: reject, text: "not verified" }

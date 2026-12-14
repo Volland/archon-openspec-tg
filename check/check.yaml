@@ -1,0 +1,39 @@
+name: check
+description: |
+  Check one OpenSpec change against the code with no agent and no cost: tasks
+  ticked, openspec validate --strict, tg check, tg trace --gaps --strict,
+  tg drift and the tests, plus the tg impact / drift / review report.
+  Completes with pass true or false; fails only when the setup is broken.
+  Use when: "is change add-dark-mode done?", before opening a PR by hand, in CI.
+  NOT for: implementing the change (use ship).
+
+inputs:
+  change:
+    required: true
+    description: OpenSpec change id, the folder name under openspec/changes/
+
+returns: { node: gate, outcome: pass, summary: details }
+# A probe, not a step of the work item: it never stops, ends or moves the item.
+observes: true
+
+worktree:
+  enabled: false
+mutates_checkout: false
+
+nodes:
+  - id: preflight
+    bash: bash "$PACK_DIR/.shared/sh/preflight.sh"
+
+  - id: gate
+    depends_on: [preflight]
+    bash: bash "$PACK_DIR/.shared/sh/gate.sh" "$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        pass: { type: boolean }
+        details: { type: string }
+      required: [pass, details]
+
+  - id: report
+    depends_on: [gate]
+    bash: bash "$PACK_DIR/.shared/sh/graph-report.sh" "$ARTIFACTS_DIR"

@@ -1,0 +1,65 @@
+---
+name: openspec-tg
+description: Ship or check an OpenSpec change with the Volland/openspec-tg Archon pack. Use when the user asks to implement, ship or check an OpenSpec change ("ship change add-dark-mode", "is change X done?", "run openspec-tg"), after the change's proposal is agreed.
+---
+
+# openspec-tg
+
+Archon runs an agreed OpenSpec change to a reviewed pull request. Typed Graph (`tg`)
+proves every requirement is implemented and every scenario verified.
+
+## Before running
+
+1. The change exists: `openspec/changes/<id>/` with `proposal.md`, `tasks.md` and
+   delta specs. If not, write it first with `/opsx:propose <id>` and agree it with
+   the user. Do not start `ship` on a proposal the user has not agreed.
+2. `openspec validate <id> --strict` passes.
+3. The project has `tg init --spec openspec` (a `lat.md/` or `tg.md/` folder and
+   `.mcp.json` with a `tg` server).
+
+## Check a change (no agents, no cost)
+
+```bash
+archon workflow run Volland/openspec-tg:check --input change=<id> "check <id>"
+```
+
+Completes with `pass` true or false and lists each failing check: open tasks,
+`openspec validate`, `tg check` (broken links), `tg trace --gaps --strict`
+(unimplemented or unverified requirements), `tg drift`, tests.
+
+## Ship a change
+
+```bash
+archon workflow run Volland/openspec-tg:ship --input change=<id> --detach "ship <id>"
+archon workflow wait <run-id>          # returns at the approval gate or the end
+```
+
+The run implements in up to 4 rounds, each gated by the same checks as `check`
+and reviewed against the scenarios. It then pauses for approval. Show the user
+the last review and `graph-report.md` from the run's artifacts, and answer only
+with their decision:
+
+```bash
+archon workflow attention              # prints the open approval and its exact answer commands
+archon workflow answer --ref <run-id>:<occurrence> --choose approve   # or: --choose reject --text "why"
+```
+
+On approve the change is archived into `openspec/specs/` and a pull request opens.
+
+## Links the gate checks
+
+- Code: `// @tg: implements:: [[openspec:<capability>#<Requirement>]]` above the
+  function, class or file that realises the requirement.
+- Tests: `// @tg: verifies:: [[openspec:<capability>#<Requirement>#<Scenario>]]`
+  directly above the test.
+- Names must match the delta spec exactly; a renamed requirement breaks the links.
+
+## Settings
+
+Per project, in `.archon/packs/Volland.openspec-tg.yaml`:
+
+```yaml
+settings:
+  test_cmd: "pnpm test"   # default: npm test
+  base: develop           # default: main
+```
