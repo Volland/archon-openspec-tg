@@ -19,7 +19,7 @@ Graph docs, so the next agent that touches the code finds it.
 | `Volland/openspec-tg:remember` | Spec memory: records a change's intent in `lat.md/` (capability docs, Change, decisions, constraints), gated by tg (≤3 rounds) → docs PR | Claude or Codex |
 | `Volland/openspec-tg:after-merge` | `verify`, then `remember` for each change the merge landed when verify passed | Claude or Codex |
 
-How the stages fit together: [how-it-works.md](how-it-works.md).
+How the stages fit together: [how-it-works.md](how-it-works.md). Longer articles, with diagrams: the site in [docs/](docs/index.html) (served by GitHub Pages from `/docs`).
 
 ## Requirements
 

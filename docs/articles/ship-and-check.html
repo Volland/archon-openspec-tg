@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From agreed change to reviewed PR: ship and check · openspec-tg</title>
+<meta name="description" content="The ship and check workflows of the openspec-tg Archon pack, node by node.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html">openspec<span>-tg</span></a>
+    <nav>
+      <a href="three-layers.html">How it fits</a>
+      <a href="ship-and-check.html" aria-current="page">Ship &amp; check</a>
+      <a href="after-merge.html">After merge</a>
+      <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="prose">
+  <h1>From agreed change to reviewed PR</h1>
+  <p class="meta">Article 2 of 3 · The <code>ship</code> and <code>check</code> workflows</p>
+
+  <p>
+    You have agreed an OpenSpec change with your agent. It sits in
+    <code>openspec/changes/add-dark-mode/</code> with a proposal, delta specs and a task
+    list. <code>ship</code> takes it from there to a pull request. It stops once for
+    you, and it does not stop for anything a script can decide.
+  </p>
+
+<pre><code>archon workflow run Volland/openspec-tg:ship --input change=add-dark-mode "ship"
+archon workflow attention        # answer the approval when it pauses</code></pre>
+
+  <h2>The shape of a ship run</h2>
+  <div class="flow">
+    <div class="step"><b>preflight</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>brief</b><small>agent, read-only</small></div><div class="arrow">→</div>
+    <div class="loop" data-label="rounds · up to 4 · fresh context">
+      <div class="step ai"><b>implement</b><small>agent</small></div><div class="arrow">→</div>
+      <div class="step"><b>gate</b><small>bash</small></div><div class="arrow">→</div>
+      <div class="step"><b>report</b><small>bash</small></div><div class="arrow">→</div>
+      <div class="step ai"><b>review</b><small>agent, read-only</small></div>
+    </div><div class="arrow">→</div>
+    <div class="step person"><b>approve</b><small>you</small></div><div class="arrow">→</div>
+    <div class="step"><b>archive</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>pr</b><small>agent</small></div>
+  </div>
+  <p class="legend">Legend: <span class="l-ai"></span>agents <span class="l-code"></span>scripts <span class="l-person"></span>people</p>
+
+  <h3>preflight: fail before spending anything</h3>
+  <p>
+    A script checks that <code>git</code>, <code>node</code>, <code>openspec</code> and
+    <code>tg</code> are installed, that the change folder and its <code>tasks.md</code>
+    exist, and that <code>openspec validate &lt;id&gt; --strict</code> passes. If not, the
+    run fails here, before any agent has spent a token.
+  </p>
+
+  <h3>brief: read once, use every round</h3>
+  <p>
+    A read-only agent reads the proposal, the design, the tasks and every delta spec.
+    It asks Typed Graph about the code those tasks will touch: <code>tg context</code>
+    for each symbol, <code>tg search</code> for related decisions and constraints, and
+    <code>tg trace --gaps</code> for each capability. The brief lists the exact link ids
+    the code and tests must use, and the constraints the change might break. Every round
+    starts from it.
+  </p>
+
+  <h3>rounds: implement → gate → report → review</h3>
+  <p>
+    Each round starts with a fresh context and reads only the brief plus the previous
+    round's gate result and review. The <strong>implementer</strong> works through
+    <code>tasks.md</code>, ticks what it finishes, runs <code>tg context</code> before
+    editing an existing symbol, and adds the links: <code>implements::</code> above the
+    code that realises a requirement, <code>verifies::</code> directly above the test
+    that proves a scenario. On round two and later it fixes what the gate and the review
+    reported first.
+  </p>
+  <p>The <strong>gate</strong> is a script, and it runs every check even after one fails, so a round sees the whole list:</p>
+  <ul class="check">
+    <li>every task in <code>tasks.md</code> is ticked</li>
+    <li><code>openspec validate &lt;id&gt; --strict</code></li>
+    <li><code>tg check</code>: every <code>@tg</code> link resolves</li>
+    <li><code>tg trace &lt;capabilities&gt; --gaps --strict</code>: nothing unimplemented or unverified</li>
+    <li><code>tg drift --since &lt;base&gt;</code></li>
+    <li>the project's tests (<code>test_cmd</code>, or <code>none</code> to skip)</li>
+  </ul>
+  <p>
+    The <strong>report</strong> collects <code>tg impact</code>, <code>tg drift</code> and
+    <code>tg review</code> into <code>graph-report.md</code>. The <strong>reviewer</strong>,
+    read-only, checks what the gate cannot. A link can resolve and still sit on the wrong
+    function, and a test can carry a <code>verifies::</code> line without asserting the
+    scenario's THEN. The reviewer maps every scenario to its test and every requirement
+    to its code, and returns a typed verdict, <code>ready</code> or <code>changes</code>.
+  </p>
+  <p>The loop ends on a shell check, not on a model's word:</p>
+<pre><code>until_bash: |
+  pass=$gate.output.pass
+  verdict=$review.output.verdict
+  test "$pass" = "true" &amp;&amp; test "$verdict" = "ready"
+max_iterations: 4
+on_exhausted: complete</code></pre>
+
+  <h3>approve: the one pause</h3>
+  <p>
+    After the rounds, the run waits in Archon's attention queue. You read the last
+    review and <code>graph-report.md</code>. Approve, and the run archives the change and
+    opens the pull request. Reject, and the run is cancelled with nothing archived or
+    pushed. This is the only human gate, because archiving rewrites the living specs and
+    opening the PR is public.
+  </p>
+
+  <h3>archive and pr</h3>
+  <p>
+    <code>openspec archive --yes</code> merges the delta specs into
+    <code>openspec/specs/</code>. <code>tg check</code> runs again, because the links now
+    resolve against the archived specs, and the result is committed. An agent then
+    pushes and opens the pull request, with the proposal's "Why" and the
+    <code>tg review</code> markdown as its body.
+  </p>
+
+  <h2>check: the same gate, for free</h2>
+  <p>
+    <code>check</code> is preflight, the gate and the report with no agents, no worktree
+    and no changes to your checkout. It is marked <code>observes: true</code>: a probe
+    that never moves the work item. Use it before you open a PR by hand, in CI, or any
+    time you want to know where a change stands.
+  </p>
+<pre><code>archon workflow run Volland/openspec-tg:check --input change=add-dark-mode "check"</code></pre>
+  <div class="flow">
+    <div class="step"><b>preflight</b></div><div class="arrow">→</div>
+    <div class="step"><b>gate</b><small>{pass, details}</small></div><div class="arrow">→</div>
+    <div class="step"><b>report</b><small>graph-report.md</small></div>
+  </div>
+  <p>It completes with <code>pass</code> true or false, and fails only when the setup is broken.</p>
+
+  <h2>How the pack proves its own gates</h2>
+  <p>
+    <code>tests/run.sh</code> builds a demo repository with one implemented, linked
+    change and runs every fixture against it. The agents are stubbed and the scripts
+    are real. Then it breaks the demo on purpose and expects the gate to go red each time:
+  </p>
+  <ul>
+    <li>a test with its <code>verifies::</code> line removed</li>
+    <li>an <code>implements::</code> link to a requirement that does not exist</li>
+    <li>a task unticked</li>
+    <li>a failing test, and the same failing test skipped with <code>test_cmd: none</code></li>
+  </ul>
+  <p>A fixture where the reviewer never says ready proves the other path: four rounds, then a rejection, then a cancelled run.</p>
+
+  <h2>Settings</h2>
+  <p>Per project, in <code>.archon/packs/Volland.openspec-tg.yaml</code>:</p>
+<pre><code>settings:
+  test_cmd: "pnpm test"   # default: npm test; "none" skips the tests
+  base: develop           # default: main</code></pre>
+
+  <div class="next">
+    <a href="three-layers.html">← Intent, links, process</a>
+    <a href="after-merge.html">Next: verify, then remember →</a>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>openspec-tg · MIT</span>
+    <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    <a href="https://typedgraph.org">typedgraph.org</a>
+    <a href="https://archon.diy">archon.diy</a>
+    <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
+  </div>
+</footer>
+</body>
+</html>
