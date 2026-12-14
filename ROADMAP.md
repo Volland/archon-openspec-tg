@@ -9,7 +9,7 @@ pack, whose changelog records the failures it met in real runs.
 | Stage | Today |
 |---|---|
 | Set up a project | `setup.sh` |
-| Shape an idea into a change | outside Archon (`/opsx:propose`) |
+| Shape an idea into a change | `propose` (v0.4) |
 | Build and review | `ship` |
 | Check on demand | `check` |
 | Bring the branch up to date, open the PR | `ship` (v0.3) |
@@ -33,15 +33,16 @@ pack, whose changelog records the failures it met in real runs.
 - **The pack tests itself.** `tests/run.sh` lints the workflows: check nodes declare a
   timeout, no prompt pushes or opens a PR, every named script exists.
 
-## Next
+## v0.4: `propose` (done)
 
-### `propose`: shape a change inside Archon
-An interactive workflow: interview the user, draft the OpenSpec change (proposal,
-design, delta specs with a Purpose of 50+ characters, tasks with `[operator]` where
-needed), gate on `openspec validate --strict`, and pause at a `wait: attention` gate
-after every round. The change is committed only when the user approves the draft
-exactly as shown: the gate records a hash of the draft, and a reply with a comment, or a
-draft changed since the gate, is a revision, not an approval.
+Shape a change inside Archon: an agent drafts the OpenSpec change round by round
+(following `openspec instructions` and Typed Graph), a script validates it (strict
+validation, a 50+ character Purpose for a new capability, `[operator]` placement) and
+records a hash of the draft, and the run waits for the person. Only a bare approval of a
+valid draft, unchanged since it was shown, ends the loop; the commit checks the hash
+again. A reply with a comment, a rejection, or an edit after the gate is a revision.
+
+## Next
 
 ### `diagnose`: a bug becomes a scenario
 Build a feedback loop that reproduces the bug, prove it fails on the unfixed code with

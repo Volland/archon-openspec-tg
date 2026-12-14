@@ -1,0 +1,10 @@
+# An approval with a comment is a revision, not an approval: the loop never ends and
+# nothing is committed.
+fixture:
+  expect: failed
+  fail-node: shape
+  inputs: { change: add-greeting-shout }
+  reached: [preflight]
+exec-code: true
+draft: { summary: "stub", questions: "none" }
+review: { decision: approve, text: "looks good, but rename the scenario" }

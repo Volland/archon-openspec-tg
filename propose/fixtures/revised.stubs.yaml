@@ -1,0 +1,16 @@
+# The person rejects the first round with an instruction and approves the second with no
+# comment: the loop runs twice, and the second draft reads the instruction.
+fixture:
+  expect: completed
+  inputs: { change: add-greeting-shout }
+  reached: [preflight, shape, commit]
+  resolved-text-contains:
+    draft: "make the scenario name the exact output"
+  iteration-stubs:
+    draft:
+      - { summary: "stub: first draft", questions: "1. Exact output? Recommended: HELLO, ADA" }
+      - { summary: "stub: second draft", questions: "none" }
+    review:
+      - { decision: reject, text: "make the scenario name the exact output" }
+      - { decision: approve, text: "" }
+exec-code: true

@@ -1,0 +1,10 @@
+# The stubbed agent writes nothing for a new change, so validation fails every round. An
+# approval of an invalid draft is a revision: nothing is committed.
+fixture:
+  expect: failed
+  fail-node: shape
+  inputs: { change: add-dark-mode }
+  reached: [preflight]
+exec-code: true
+draft: { summary: "stub", questions: "none" }
+review: { decision: approve, text: "" }

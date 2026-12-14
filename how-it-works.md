@@ -1,5 +1,9 @@
 ---
 groups:
+  - name: Propose
+    blurb: Draft, validate, your answer, until you approve the change as shown
+    kind: plan
+    stages: [propose]
   - name: Check
     blurb: Deterministic gate, no agents
     kind: check
@@ -29,6 +33,33 @@ Before merge, `ship` and `check` prove the code matches the change. After merge,
 `verify` proves the specs on the merged commit are still healthy and `remember` writes
 the change's intent into `lat.md/` (the spec memory later agents read), both started by
 `after-merge`.
+
+## propose
+
+```
+preflight ─▶ ┌ shape (rounds) ─────────────────────────────┐ ─▶ commit
+ (bash)      │ draft ─▶ validate ─▶ review                  │    (bash)
+             │ (agent)  (bash)      (you: wait, approval)   │
+             └ until a bare approval of the valid draft,    ┘
+               unchanged since it was shown
+```
+
+1. **preflight** checks the tools, that `openspec/` exists, that the id is kebab-case
+   and not already archived. An open change with that id is revised.
+2. **shape**, one round per answer, one agent session throughout:
+   - **draft** creates the change (`openspec new change`) or revises it, following
+     `openspec instructions <artifact>` for the proposal, specs, design and tasks, and
+     Typed Graph for the capabilities, decisions and constraints it touches. It returns
+     a summary and its open questions, each with a recommended answer.
+   - **validate** (a script): a titled proposal with Why and What Changes; at least one
+     delta spec; a 50+ character Purpose for a new capability; tasks, with `[operator]`
+     only where it starts a task; `openspec validate --strict`. It records a hash of the
+     draft.
+   - **review** waits for you (approval form). Approve with no comment to accept the
+     draft; reject, or approve with text, to revise it.
+   The loop ends only when the answer is a bare approval, the draft validated, and its
+   hash still matches what you were shown.
+3. **commit** checks the hash once more and commits `openspec/changes/<id>/`.
 
 ## ship
 

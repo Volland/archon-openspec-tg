@@ -13,6 +13,7 @@ Graph docs, so the next agent that touches the code finds it.
 
 | Entrypoint | What it does | Agents |
 |---|---|---|
+| `Volland/openspec-tg:propose` | Shape an idea into an OpenSpec change with you: draft → validate → your answer, round by round. Commits only a draft you approved with no comment, unchanged since you saw it | Claude or Codex |
 | `Volland/openspec-tg:check` | Gate + graph report for one change. Completes with pass true or false | none |
 | `Volland/openspec-tg:ship` | Implement → gate → review (≤4 rounds) → your approval → `openspec archive` → merge the base → final check → PR (opened by a script, read back) | Claude or Codex |
 | `Volland/openspec-tg:verify` | After a merge: spec health on the merged commit + spec report; opens an issue when it fails. Completes with pass true or false | none |
@@ -107,8 +108,10 @@ tell a known flake from one the change introduced.
 ## Use
 
 ```bash
-# 1. In your agent session, write and agree the change:
-#      /opsx:propose add-dark-mode
+# 1. Shape the change with propose, answering each round (or /opsx:propose in your agent):
+archon workflow run Volland/openspec-tg:propose --input change=add-dark-mode \
+  "Let users switch the UI to a dark theme"
+archon workflow attention        # read the round; approve with no comment to commit it
 # 2. Check it at any time, for free:
 archon workflow run Volland/openspec-tg:check --input change=add-dark-mode "check"
 # 3. Ship it:
@@ -120,6 +123,13 @@ archon workflow run Volland/openspec-tg:after-merge "after merge"
 archon workflow run Volland/openspec-tg:verify "verify"
 archon workflow run Volland/openspec-tg:remember --input change=add-dark-mode "remember"
 ```
+
+`propose` pauses after every round with the draft's summary, its open questions (each
+with a recommended answer) and the validation. Reject, or approve with a comment, and
+your text is the next round's instruction ("yes" takes the recommendations). Approve
+with no comment and the change is committed exactly as shown: a draft that does not
+validate, or that changed after you saw it, is never committed. The full draft is in
+`openspec/changes/<id>/` in the run's worktree.
 
 `verify` finds the changes the merge landed by the new
 `openspec/changes/archive/<date>-<id>/` folders between `HEAD~1` and `HEAD`. Pass

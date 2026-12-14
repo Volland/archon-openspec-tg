@@ -140,6 +140,15 @@ archived_check() {
   while IFS= read -r w; do [ -n "$w" ] && warn "$w"; done < <(printf '%s\n' "$verdict" | sed -n 's/^WARN //p')
 }
 
+# A hash of every file under a folder, names included: what a person was shown.
+draft_hash() {
+  local dir="$1" f
+  [ -d "$dir" ] || { echo none; return; }
+  (cd "$dir" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+     printf '%s %s\n' "$f" "$(git hash-object "$f")"
+   done) | git hash-object --stdin
+}
+
 # The capabilities a change touches: the folders under its specs/.
 change_caps() {
   local dir="$1" d

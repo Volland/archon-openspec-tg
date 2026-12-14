@@ -14,6 +14,7 @@
     <nav>
       <a href="setup.html">Get started</a>
       <a href="three-layers.html" aria-current="page">How it fits</a>
+      <a href="propose.html">Propose</a>
       <a href="ship-and-check.html">Ship &amp; check</a>
       <a href="after-merge.html">After merge</a>
       <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
@@ -23,7 +24,7 @@
 
 <main class="prose">
   <h1>Intent, links, process</h1>
-  <p class="meta">Article 1 of 3 · How OpenSpec, Typed Graph and Archon divide the work</p>
+  <p class="meta">Article 1 of 4 · How OpenSpec, Typed Graph and Archon divide the work</p>
 
   <p>
     An AI agent can write code fast. What it cannot do on its own is prove that the
@@ -128,11 +129,11 @@ The system SHALL return the greeting in upper case when shout is requested.
   <p>
     Each layer can be swapped or read without the others. OpenSpec does not know about
     code. Typed Graph does not run agents. Archon does not know what a requirement is.
-    The pack is the thin part that joins them: about a dozen shell scripts and five
+    The pack is the thin part that joins them: about a dozen shell scripts and six
     workflow files. The lifecycle it gives you:
   </p>
   <div class="flow">
-    <div class="step person"><b>propose</b><small>you + agent</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>propose</b><small>agent drafts, you approve</small></div><div class="arrow">→</div>
     <div class="step"><b>check</b><small>any time, free</small></div><div class="arrow">→</div>
     <div class="step ai"><b>ship</b><small>rounds → approval → PR</small></div><div class="arrow">→</div>
     <div class="step person"><b>merge</b><small>your process</small></div><div class="arrow">→</div>
@@ -143,7 +144,7 @@ The system SHALL return the greeting in upper case when shout is requested.
 
   <div class="next">
     <a href="setup.html">← Get started</a>
-    <a href="ship-and-check.html">Next: from agreed change to reviewed PR →</a>
+    <a href="propose.html">Next: from idea to agreed change →</a>
   </div>
 </main>
 

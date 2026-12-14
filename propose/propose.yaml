@@ -1,0 +1,118 @@
+name: propose
+description: |
+  Shape an idea into an agreed OpenSpec change (openspec/changes/<id>/), with you.
+  Each round an agent drafts or revises the change (proposal, delta specs,
+  design, tasks) following the project's OpenSpec instructions and what Typed
+  Graph knows about the code, and asks its open questions. A script validates
+  the draft. Then the run waits for you: approve with no comment to commit the
+  change exactly as shown; reject, or approve with a comment, to revise it. A
+  draft that does not validate, or that changed after you saw it, is never
+  committed.
+  Use when: "propose a change for dark mode", "turn this idea into a spec".
+  NOT for: building the change (ship), or editing a change by hand.
+
+inputs:
+  change:
+    required: true
+    description: >-
+      OpenSpec change id, kebab-case, verb first (add-dark-mode). A new id starts a
+      change; the id of an open change revises it.
+
+# The run's message is the idea: archon workflow run Volland/openspec-tg:propose
+#   --input change=add-dark-mode "Let users switch the UI to a dark theme"
+nodes:
+  - id: preflight
+    bash: bash "$PACK_DIR/.shared/sh/propose-preflight.sh"
+
+  # One session for the whole interview: each round continues the conversation, so
+  # the agent drafts from the answers themselves, not from a summary of them.
+  - id: shape
+    depends_on: [preflight]
+    loop_group:
+      max_iterations: 8
+      until_bash: |
+        d=$review.output.decision
+        t=$review.output.text
+        p=$validate.output.pass
+        h=$validate.output.hash
+        bash "$PACK_DIR/.shared/sh/propose-approved.sh" "$d" "$t" "$p" "$h"
+      nodes:
+        - id: draft
+          mcp: { path: .mcp.json, optional: true }
+          skills:
+            - { name: tg-impact, optional: true }
+            - { name: tg-trace, optional: true }
+          output_format:
+            type: object
+            properties:
+              summary: { type: string }
+              questions: { type: string }
+            required: [summary, questions]
+          prompt: |
+            You are shaping OpenSpec change "$INPUTS.change" with a person, one round at a time.
+
+            The idea: $USER_MESSAGE
+
+            Their answer to the last round (empty on the first round):
+            decision: $LOOP_PREV.review.output.decision
+            text: $LOOP_PREV.review.output.text
+            The last round's validation (empty on the first round):
+            $LOOP_PREV.validate.output.details
+
+            1. First round: if openspec/changes/$INPUTS.change/ does not exist, run
+               `openspec new change $INPUTS.change`. Read openspec/specs/ and lat.md/,
+               and use Typed Graph (`tg search`, `tg context <file#symbol>`, `tg trace
+               <capability>`) to learn the capabilities, decisions and constraints the
+               idea touches. Name the capabilities for durable behaviour (user-auth),
+               not for this change.
+            2. Write or revise every artifact. For each one, run
+               `openspec instructions <artifact> --change $INPUTS.change` and follow it:
+               proposal, specs, design (only if the change needs one), tasks.
+               - Every requirement has at least one scenario with WHEN and THEN.
+               - A capability new to openspec/specs/ gets a "## Purpose" of 50+
+                 characters in its delta spec.
+               - A task only a person can check (a live deploy, a manual look at a
+                 screen) is written "- [ ] 1.3 [operator] <task>".
+            3. Apply the person's answer: their text is the instruction. Fix every FAIL
+               in the last validation. Recommend an answer for every question you ask.
+            4. Do not commit and do not touch anything outside
+               openspec/changes/$INPUTS.change/.
+
+            Run every command to completion before you answer.
+            summary: what the change says now and what changed this round, in a few lines.
+            questions: numbered open questions, each with your recommended answer, or
+            "none" when the draft is ready for approval.
+
+        # Validates the draft and records the hash of what the person is about to see.
+        - id: validate
+          depends_on: [draft]
+          bash: bash "$PACK_DIR/.shared/sh/propose-validate.sh" "$ARTIFACTS_DIR"
+          output_format:
+            type: object
+            properties:
+              pass: { type: boolean }
+              details: { type: string }
+              hash: { type: string }
+            required: [pass, details, hash]
+
+        - id: review
+          depends_on: [validate]
+          wait:
+            form: approval
+            attention: >-
+              Change $INPUTS.change, drafted in openspec/changes/$INPUTS.change/.
+              $draft.output.summary
+              Open questions: $draft.output.questions
+              Validation (pass=$validate.output.pass): $validate.output.details
+              Approve with no comment to commit the change exactly as it is now.
+              Reject, or approve with a comment, to revise it: your text is the
+              instruction (answer the questions there, "yes" takes the recommendation).
+              To stop, abandon the run.
+
+  # The approved draft, exactly as shown, committed on the run's branch.
+  - id: commit
+    depends_on: [shape]
+    # The group's output is the last round's validate output, the draft the person approved.
+    bash: |
+      shown=$shape.output
+      bash "$PACK_DIR/.shared/sh/propose-commit.sh" "$shown"
