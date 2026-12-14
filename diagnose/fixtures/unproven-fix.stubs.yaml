@@ -1,0 +1,15 @@
+# Red passes for real; the stubbed fix claims success but commits nothing, so green
+# refuses it and the gate never runs.
+fixture:
+  expect: failed
+  fail-node: green
+  inputs: { change: fix-shout }
+  reached: [preflight, reproduce, red, fix]
+exec-code: true
+reproduce: { built: true, command: "echo 'greet ignores shout'; exit 1", symptom: "greet ignores shout", summary: "stub" }
+fix:
+  fixed: true
+  root_cause: "stub"
+  regression_cmd: "node --test test/greet.test.mjs"
+  regression_files: [test/greet.test.mjs]
+  summary: "stub"

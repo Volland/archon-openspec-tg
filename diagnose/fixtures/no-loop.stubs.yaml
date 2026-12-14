@@ -1,0 +1,7 @@
+# The agent cannot reproduce the bug: the run stops before anything else.
+fixture:
+  expect: cancelled
+  inputs: { change: fix-shout }
+  reached: [preflight, reproduce, no-loop]
+exec-code: true
+reproduce: { built: false, command: "", symptom: "", summary: "stub: needs production logs" }

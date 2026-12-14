@@ -1,0 +1,163 @@
+name: diagnose
+description: |
+  Turn a hard bug into a proven fix and an OpenSpec scenario. An agent builds a
+  feedback loop that reproduces the bug; a script proves it fails on the
+  unfixed code with the symptom (red). The same session then finds the root
+  cause and fixes it, writing the correct behaviour as a scenario in an OpenSpec
+  change and a regression test linked to it. A script proves the fix (green):
+  committed, no debug lines, the loop passes, the regression test passes and
+  fails with the fix reverted. Then ship's gate runs on the change.
+  Use when: "checkout charges twice when the gateway times out", "why does X fail".
+  NOT for: new features (propose, then ship), or a bug you can already fix in one line.
+
+inputs:
+  change:
+    required: true
+    description: >-
+      OpenSpec change id for the fix, kebab-case (fix-double-charge). The run's
+      message is the symptom, as the user saw it.
+
+# The result is the gate: {pass, details}.
+returns: gate
+
+nodes:
+  - id: preflight
+    bash: bash "$PACK_DIR/.shared/sh/diagnose-preflight.sh"
+    output_format:
+      type: object
+      properties:
+        start: { type: string }
+        change_exists: { type: boolean }
+      required: [start, change_exists]
+
+  - id: reproduce
+    depends_on: [preflight]
+    mcp: { path: .mcp.json, optional: true }
+    skills:
+      - { name: tg-impact, optional: true }
+      - { name: tg-trace, optional: true }
+    output_format:
+      type: object
+      properties:
+        built: { type: boolean }
+        command: { type: string }
+        symptom: { type: string }
+        summary: { type: string }
+      required: [built, command, symptom, summary]
+    prompt: |
+      A user reports a bug: $USER_MESSAGE
+
+      Build a feedback loop: one shell command, run from the repository root, that
+      reproduces the bug on the code as it is now. It must fail (exit non-zero) and its
+      output must show the symptom. Prefer a focused test (a new test file run by the
+      project's test runner) over a script. If the bug is intermittent, make the command
+      reproduce it reliably on its own (repeat it, pin the seed, force the timing).
+
+      - Use Typed Graph to find where the behaviour lives and what intent binds it:
+        `tg search`, `tg context <file#symbol>`, `tg trace <capability>`, and the
+        requirements and scenarios in openspec/specs/.
+      - Do not change any file that already exists. New files (the loop's test) are fine.
+      - Do not guess at causes yet, and do not fix anything.
+
+      Run the command yourself and see it fail before you answer. Run every command to
+      completion before you answer.
+      built: true only if the command fails now and shows the symptom.
+      command: the exact command.
+      symptom: a short string that appears in the command's output only because of the
+      bug (for example the wrong value), copied exactly.
+      summary: what you found, or, if built is false, what you tried and what access or
+      data would let you reproduce it.
+
+  - id: no-loop
+    depends_on: [reproduce]
+    when: "$reproduce.output.built == false"
+    cancel: >-
+      No feedback loop could reproduce the bug, so the run stops rather than guess at
+      causes. The reproduce step's summary says what was tried and what would unblock it.
+
+  # The agent's word is not proof: the loop must fail here, on the unfixed code.
+  - id: red
+    depends_on: [reproduce]
+    when: "$reproduce.output.built == true"
+    timeout: 3600000
+    bash: |
+      s=$preflight.output.start
+      c=$reproduce.output.command
+      y=$reproduce.output.symptom
+      bash "$PACK_DIR/.shared/sh/diagnose-red.sh" "$ARTIFACTS_DIR" "$s" "$c" "$y"
+
+  # The same session that built the loop, so it keeps what it learned.
+  - id: fix
+    depends_on: [red]
+    context: { resume: reproduce }
+    mcp: { path: .mcp.json, optional: true }
+    output_format:
+      type: object
+      properties:
+        fixed: { type: boolean }
+        root_cause: { type: string }
+        regression_cmd: { type: string }
+        regression_files: { type: array, items: { type: string } }
+        summary: { type: string }
+      required: [fixed, root_cause, regression_cmd, regression_files, summary]
+    prompt: |
+      The feedback loop is proven red:
+      $red.output
+
+      Now find the root cause and fix it.
+      1. Form hypotheses and test them against the loop. You may add temporary logging,
+         but mark every such line with [DEBUG-<n>] and remove all of them before you
+         commit.
+      2. Fix the cause, not the symptom. Before editing an existing symbol, run
+         `tg context <file#symbol>` and respect the constraints it returns.
+      3. Record the correct behaviour in OpenSpec change "$INPUTS.change"
+         (openspec/changes/$INPUTS.change/; run `openspec new change $INPUTS.change` if
+         it does not exist, and follow `openspec instructions <artifact>`):
+         - proposal.md: "# Fix <the bug>", "## Why" (the symptom and the root cause),
+           "## What Changes".
+         - a delta spec with a MODIFIED or ADDED requirement whose scenario states the
+           correct behaviour (a new capability needs a "## Purpose" of 50+ characters).
+         - tasks.md with every task ticked.
+      4. Write a regression test for that scenario, with the link on the line above it:
+         // @tg: verifies:: [[openspec:<capability>#<Requirement>#<Scenario>]]
+         The loop's test can become the regression test. If the fixed code realises a
+         new requirement, add `// @tg: implements:: [[openspec:<capability>#<Requirement>]]`.
+      5. Run the loop and the regression test, then `tg check` and
+         `tg trace <capability> --gaps`. Commit everything.
+
+      Run every command to completion before you answer.
+      fixed: true only if the loop passes and everything is committed.
+      regression_cmd: the command that runs only the regression test.
+      regression_files: the regression test file(s).
+
+  - id: not-fixed
+    depends_on: [fix]
+    when: "$fix.output.fixed == false"
+    cancel: >-
+      The fix step could not fix the bug. The red feedback loop and the fix step's
+      summary are in the run's artifacts; resume or start again from there.
+
+  # The fix's word is not proof either: committed, clean, green, and the regression test
+  # must catch the bug (fail with the fix reverted).
+  - id: green
+    depends_on: [fix]
+    when: "$fix.output.fixed == true"
+    timeout: 3600000
+    bash: |
+      s=$preflight.output.start
+      c=$reproduce.output.command
+      f=$fix.output
+      bash "$PACK_DIR/.shared/sh/diagnose-green.sh" "$ARTIFACTS_DIR" "$s" "$c" "$f"
+
+  # ship's gate on the fix change: tasks, openspec validate, tg check, trace, drift, tests.
+  # Completes with pass true or false; ship takes a passing change to a pull request.
+  - id: gate
+    depends_on: [green]
+    timeout: 3600000
+    bash: bash "$PACK_DIR/.shared/sh/gate.sh" "$ARTIFACTS_DIR"
+    output_format:
+      type: object
+      properties:
+        pass: { type: boolean }
+        details: { type: string }
+      required: [pass, details]

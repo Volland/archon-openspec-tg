@@ -14,7 +14,7 @@ pack, whose changelog records the failures it met in real runs.
 | Check on demand | `check` |
 | Bring the branch up to date, open the PR | `ship` (v0.3) |
 | After the merge: verify, then remember | `after-merge`, `verify`, `remember` |
-| Hard bugs | not yet |
+| Hard bugs | `diagnose` (v0.5) |
 | Learn from finished runs | not yet |
 
 ## v0.3: hardening `ship` (done)
@@ -42,13 +42,16 @@ records a hash of the draft, and the run waits for the person. Only a bare appro
 valid draft, unchanged since it was shown, ends the loop; the commit checks the hash
 again. A reply with a comment, a rejection, or an edit after the gate is a revision.
 
-## Next
+## v0.5: `diagnose` (done)
 
-### `diagnose`: a bug becomes a scenario
-Build a feedback loop that reproduces the bug, prove it fails on the unfixed code with
-the user's symptom (red), fix, and prove it passes (green) with a regression test that
-carries a `verifies::` link to a new or modified scenario. No `[DEBUG-` lines left behind.
-The run ends in a change that `ship` or `check` can take further.
+A bug becomes a scenario. An agent builds a feedback loop; a script proves it fails on
+the unfixed code with the symptom (red). The same session fixes the cause and records
+the correct behaviour as a scenario with a linked regression test. A script proves the
+fix (green): committed, no `[DEBUG-` lines, the loop passes, and the regression test
+fails with the fix reverted, so a test that passes either way is refused. The run ends
+with ship's gate on the fix change.
+
+## Next
 
 ### Two review axes
 Split `ship`'s reviewer into two fresh, parallel reviewers: the spec axis (every scenario

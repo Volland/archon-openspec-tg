@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From symptom to proven fix: diagnose · openspec-tg</title>
+<meta name="description" content="The diagnose workflow of the openspec-tg Archon pack: a bug reproduced and proven red, fixed and proven green, and recorded as an OpenSpec scenario with a linked regression test.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../index.html">openspec<span>-tg</span></a>
+    <nav>
+      <a href="setup.html">Get started</a>
+      <a href="three-layers.html">How it fits</a>
+      <a href="propose.html">Propose</a>
+      <a href="ship-and-check.html">Ship &amp; check</a>
+      <a href="diagnose.html" aria-current="page">Diagnose</a>
+      <a href="after-merge.html">After merge</a>
+      <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="prose">
+  <h1>From symptom to proven fix</h1>
+  <p class="meta">Article 4 of 5 · The <code>diagnose</code> workflow</p>
+
+  <p>
+    A hard bug is where an agent most likes to guess. <code>diagnose</code> does not let
+    it. The agent first has to reproduce the bug with a command that fails, and a script
+    checks that it does. Then it fixes the cause, and a script checks the fix, including
+    that the new regression test would have caught the bug. The bug ends as what every
+    other change here is: an OpenSpec scenario with a test linked to it.
+  </p>
+
+<pre><code>archon workflow run Volland/openspec-tg:diagnose --input change=fix-double-charge \
+  "Checkout charges the card twice when the gateway times out"</code></pre>
+
+  <h2>The shape of a diagnose run</h2>
+  <div class="flow">
+    <div class="step"><b>preflight</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>reproduce</b><small>agent</small></div><div class="arrow">→</div>
+    <div class="step"><b>red</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step ai"><b>fix</b><small>same session</small></div><div class="arrow">→</div>
+    <div class="step"><b>green</b><small>bash</small></div><div class="arrow">→</div>
+    <div class="step"><b>gate</b><small>bash</small></div>
+  </div>
+  <p class="legend">Legend: <span class="l-ai"></span>agents <span class="l-code"></span>scripts <span class="l-person"></span>people</p>
+
+  <h3>reproduce: a feedback loop, not a theory</h3>
+  <p>
+    The agent builds one command that reproduces the bug on the code as it is, usually a
+    focused test file, and names the symptom: a short string that appears in the output
+    only because of the bug. It may add files but not change any. It uses Typed Graph to
+    find where the behaviour lives and which requirements and decisions bind it. If it
+    cannot reproduce the bug, the run stops and says what would unblock it, instead of
+    guessing at causes.
+  </p>
+
+  <h3>red: proven, not claimed</h3>
+  <p>
+    A script runs the command. It must fail, its output must contain the symptom, and no
+    file that existed at the start may have changed. A command that passes, fails for
+    another reason, or runs past its time limit stops the run.
+  </p>
+
+  <h3>fix: the same session</h3>
+  <p>
+    The fix continues the session that built the loop, so it keeps what it learned. It
+    tests hypotheses against the loop (temporary logging is marked
+    <code>[DEBUG-n]</code>), fixes the cause, and records the correct behaviour in the
+    OpenSpec change: a proposal whose Why names the symptom and the root cause, a
+    scenario for the correct behaviour, and every task ticked. The regression test
+    carries <code>@tg: verifies::</code> to that scenario. Then it commits.
+  </p>
+
+  <h3>green: the test has to catch the bug</h3>
+  <ul>
+    <li>Everything is committed, and no added line carries <code>[DEBUG-</code>.</li>
+    <li>The feedback loop passes now, and so does the regression test.</li>
+    <li>The regression test is linked to a scenario.</li>
+    <li>With the fix reverted (every existing file the run changed put back as it was at
+      the start, the regression test kept), the regression test fails. A test that
+      passes with or without the fix proves nothing, and is refused.</li>
+  </ul>
+  <p>The checkout is restored afterwards, whatever happens.</p>
+
+  <h3>gate: ready for ship</h3>
+  <p>
+    The run ends with <code>ship</code>'s gate on the fix change: tasks, strict
+    validation, links, trace, drift and the tests. It completes with
+    <code>pass</code> true or false. Ship the change as you would any other:
+  </p>
+<pre><code>archon workflow run Volland/openspec-tg:ship --input change=fix-double-charge "ship"</code></pre>
+
+  <h2>How the pack proves it</h2>
+  <p>
+    Fixtures stub the agents and run the scripts for real: a loop that cannot be built, a
+    loop that passes, one that fails without the symptom, a fix that claims success but
+    commits nothing, and a fix step that gives up. Direct tests plant a real bug in the
+    demo repository and fix it, then try each way to cheat green: a debug line left in,
+    uncommitted work, a regression test with no link, one that passes without the fix,
+    and nothing committed at all.
+  </p>
+
+  <div class="next">
+    <a href="ship-and-check.html">← From agreed change to reviewed PR</a>
+    <a href="after-merge.html">Next: verify, then remember →</a>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>openspec-tg · MIT</span>
+    <a href="https://github.com/Volland/archon-openspec-tg">GitHub</a>
+    <a href="https://typedgraph.org">typedgraph.org</a>
+    <a href="https://archon.diy">archon.diy</a>
+    <a href="https://github.com/coleam00/Archon">Archon on GitHub</a>
+    <a href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a>
+  </div>
+</footer>
+</body>
+</html>

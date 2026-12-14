@@ -1,0 +1,8 @@
+# The agent says it reproduced the bug, but its command passes: red refuses it.
+fixture:
+  expect: failed
+  fail-node: red
+  inputs: { change: fix-shout }
+  reached: [preflight, reproduce]
+exec-code: true
+reproduce: { built: true, command: "node --test test/greet.test.mjs", symptom: "HELLO", summary: "stub" }
